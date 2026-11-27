@@ -1,48 +1,49 @@
-import 'package:dart_mpd/dart_mpd.dart';
-import 'package:echo_mpd/service/mpd_remote_service.dart';
-import 'package:echo_mpd/service/settings.dart';
-import 'package:echo_mpd/utils/wait_for_notifier.dart';
+import 'package:echo_mpd/bloc/favorites/favorites_bloc.dart';
+import 'package:echo_mpd/bloc/queue/queue_bloc.dart';
+import 'package:echo_mpd/core/theme.dart';
+import 'package:echo_mpd/widgets/now_playing_card.dart';
+import 'package:echo_mpd/widgets/song_more_bottom_popup_sheet_widget.dart';
 import 'package:echo_mpd/widgets/track_group_view.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 class FavouriteTracksScreen extends StatelessWidget {
   const FavouriteTracksScreen({super.key});
 
-  Future<void> onTrackTap(MpdSong song) async {
-    int index = MpdRemoteService.instance.currentPlaylist.value.indexWhere(
-      (queuedSong) => queuedSong.file == song.file,
-    );
-
-    if (index != -1) {
-      await MpdRemoteService.instance.client.play(index);
-      return;
-    }
-
-    await MpdRemoteService.instance.client.add(song.file);
-    await waitForNotifier(MpdRemoteService.instance.currentPlaylist);
-
-    index = MpdRemoteService.instance.currentPlaylist.value.indexWhere(
-      (queuedSong) => queuedSong.file == song.file,
-    );
-
-    if (index != -1) await MpdRemoteService.instance.client.play(index);
-  }
-
   @override
   Widget build(BuildContext context) {
+    final queue = context.read<QueueBloc>();
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        foregroundColor: Colors.white,
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-      ),
-      body: TrackGroupView(
-        artWork: _buildArtWork(),
-        tracks: MpdRemoteService.instance.favoriteSongList.value,
-        type: 'PLAYLIST',
-        name: 'FAVORITE TRACKS',
-        onTrackTap: onTrackTap,
+      appBar: AppBar(),
+      bottomNavigationBar: const NowPlayingBar(),
+      body: BlocBuilder<FavoritesBloc, FavoritesState>(
+        builder: (context, state) {
+          if (!state.loaded) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final songs = state.songs;
+          return TrackGroupView(
+            artWork: _buildArtWork(),
+            tracks: songs,
+            type: 'PLAYLIST',
+            name: 'FAVORITE TRACKS',
+            emptyMessage: 'Tap ♡ on a song to add it here',
+            onTrackTap: (index) =>
+                queue.add(QueueReplaced(songs, startIndex: index)),
+            onPlay: () => queue.add(QueueReplaced(songs)),
+            onShuffle: () => queue.add(QueueReplaced(songs, shuffle: true)),
+            onEnqueue: () => queue.add(SongsEnqueued(songs)),
+            extraActionsBuilder: (index, song) => [
+              SongAction(
+                icon: Icons.heart_broken_outlined,
+                label: 'Remove from Favorites',
+                onTap: () =>
+                    context.read<FavoritesBloc>().add(FavoriteToggled(song)),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -53,24 +54,14 @@ class FavouriteTracksScreen extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Color(Settings.primaryColor),
-            Color(Settings.primaryColor).withValues(alpha: 0.8),
-          ],
+          colors: [AppColors.primary, AppColors.primary.withValues(alpha: 0.8)],
         ),
         borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Color(Settings.primaryColor).withValues(alpha: 0.3),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Icon(
         Icons.favorite_rounded,
         color: Colors.white.withValues(alpha: 0.9),
-        size: 28,
+        size: 48,
       ),
     );
   }

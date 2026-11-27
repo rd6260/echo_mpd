@@ -1,16 +1,17 @@
-import 'package:echo_mpd/service/mpd_remote_service.dart';
-import 'package:echo_mpd/service/settings.dart';
+import 'package:echo_mpd/core/theme.dart';
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
 
 class ProgressSliderWidget extends StatefulWidget {
   final double totalDuration;
   final double currentElapsed;
+  final ValueChanged<Duration> onSeek;
 
   const ProgressSliderWidget({
     super.key,
     required this.totalDuration,
     required this.currentElapsed,
+    required this.onSeek,
   });
 
   @override
@@ -22,9 +23,7 @@ class _ProgressSliderWidgetState extends State<ProgressSliderWidget> {
   double dragValue = 0.0;
 
   void _onSliderChanged(double value) {
-    setState(() {
-      dragValue = value;
-    });
+    setState(() => dragValue = value);
   }
 
   void _onSliderChangeStart(double value) {
@@ -34,11 +33,10 @@ class _ProgressSliderWidgetState extends State<ProgressSliderWidget> {
     });
   }
 
-  void _onSliderChangeEnd(double value) async {
-    setState(() {
-      isUserDragging = false;
-    });
-    await MpdRemoteService.instance.seekToPosition(Duration(milliseconds: (value * 1000).round()));
+  void _onSliderChangeEnd(double value) {
+    setState(() => isUserDragging = false);
+    if (widget.totalDuration <= 0) return;
+    widget.onSeek(Duration(milliseconds: (value * 1000).round()));
   }
 
   String _formatTime(double seconds) {
@@ -53,27 +51,28 @@ class _ProgressSliderWidgetState extends State<ProgressSliderWidget> {
 
     return Column(
       children: [
-        AnimatedWavySlider(
-          value: widget.totalDuration > 0
-              ? (sliderValue / widget.totalDuration).clamp(0.0, 1.0)
-              : 0.0,
-          onChanged: (normalizedValue) {
-            _onSliderChanged(normalizedValue * widget.totalDuration);
-          },
-          onChangeStart: (normalizedValue) {
-            _onSliderChangeStart(normalizedValue * widget.totalDuration);
-          },
-          onChangeEnd: (normalizedValue) {
-            _onSliderChangeEnd(normalizedValue * widget.totalDuration);
-          },
-          activeColor: const Color(Settings.primaryColor),
-          // inactiveColor: Colors.grey[700]!,
-          inactiveColor: const Color(Settings.primaryColor),
-          thumbColor: const Color(Settings.primaryColor),
-          height: 40,
-          width: MediaQuery.of(context).size.width - 32,
-          waveFrequency:
-              10.0, // Control wave period (lower = longer waves, higher = shorter waves)
+        LayoutBuilder(
+          builder: (context, constraints) => AnimatedWavySlider(
+            value: widget.totalDuration > 0
+                ? (sliderValue / widget.totalDuration).clamp(0.0, 1.0)
+                : 0.0,
+            onChanged: (normalizedValue) {
+              _onSliderChanged(normalizedValue * widget.totalDuration);
+            },
+            onChangeStart: (normalizedValue) {
+              _onSliderChangeStart(normalizedValue * widget.totalDuration);
+            },
+            onChangeEnd: (normalizedValue) {
+              _onSliderChangeEnd(normalizedValue * widget.totalDuration);
+            },
+            activeColor: AppColors.primary,
+            inactiveColor: AppColors.primary.withValues(alpha: 0.35),
+            thumbColor: AppColors.primary,
+            height: 40,
+            width: constraints.maxWidth,
+            // Lower = longer waves, higher = shorter waves.
+            waveFrequency: 10.0,
+          ),
         ),
         const SizedBox(height: 8),
         Padding(

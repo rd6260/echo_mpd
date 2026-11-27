@@ -1,69 +1,69 @@
-import 'dart:io';
 import 'package:dart_mpd/dart_mpd.dart';
-import 'package:echo_mpd/service/mpd_remote_service.dart';
-import 'package:echo_mpd/service/settings.dart';
-import 'package:echo_mpd/utils/album_art_helper.dart';
-import 'package:echo_mpd/widgets/album_art_placeholder.dart';
-import 'package:echo_mpd/widgets/conditional_value_listenable_builder.dart';
+import 'package:echo_mpd/bloc/player/player_bloc.dart';
+import 'package:echo_mpd/core/song_extensions.dart';
+import 'package:echo_mpd/core/theme.dart';
+import 'package:echo_mpd/utils/time_format_utils.dart';
+import 'package:echo_mpd/widgets/album_art.dart';
 import 'package:echo_mpd/widgets/song_more_bottom_popup_sheet_widget.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-class PlaylistTile extends StatefulWidget {
-  final MpdSong song;
-  final VoidCallback onTap;
+/// How a tile decides whether it represents the song that is playing.
+enum CurrentSongMatch {
+  /// Same file (library, playlists).
+  file,
 
-  const PlaylistTile({super.key, required this.song, required this.onTap});
-
-  @override
-  State<PlaylistTile> createState() => _PlaylistTileState();
+  /// Same queue id (the queue may contain the same file twice).
+  queueId,
 }
 
-class _PlaylistTileState extends State<PlaylistTile> {
-  bool isPlaying = false;
+/// A song row with album art (or track number), title, artist, duration and a
+/// "more" button. Highlights itself when it is the current song.
+class PlaylistTile extends StatelessWidget {
+  const PlaylistTile({
+    super.key,
+    required this.song,
+    required this.onTap,
+    this.match = CurrentSongMatch.file,
+    this.extraActions = const [],
+    this.trackNumber,
+    this.trailing,
+  });
 
-  bool isThisSongPlaying(MpdSong? currentSong) {
-    String? currentFile = currentSong?.file;
-    String thisFile = widget.song.file;
+  final MpdSong song;
+  final VoidCallback onTap;
+  final CurrentSongMatch match;
+  final List<SongAction> extraActions;
 
-    return (thisFile == currentFile);
-  }
+  /// When set, shows this number instead of the album art (album view).
+  final int? trackNumber;
 
-  bool shouldRebuild(MpdSong? currentSong) {
-    bool newState = isThisSongPlaying(currentSong);
+  /// Extra widget after the "more" button (e.g. a drag handle).
+  final Widget? trailing;
 
-    if (isPlaying == newState) {
-      return false;
-    } else {
-      isPlaying = newState;
-      return true;
-    }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    isPlaying = isThisSongPlaying(MpdRemoteService.instance.currentSong.value);
-  }
-
-  void onMorePressed() {
-    showModalBottomSheet(
-      context: context,
-      builder: (context) => SongMoreBottomPopupSheetWidget(song: widget.song),
-    );
+  bool _isCurrent(MpdSong? current) {
+    if (current == null) return false;
+    return switch (match) {
+      CurrentSongMatch.file => current.file == song.file,
+      CurrentSongMatch.queueId =>
+        current.id != null ? current.id == song.id : current.file == song.file,
+    };
   }
 
   @override
   Widget build(BuildContext context) {
-    return ConditionalValueListenableBuilder(
-      valueListenable: MpdRemoteService.instance.currentSong,
-      shouldRebuild: shouldRebuild,
-      builder: (context, value, child) {
+    return BlocSelector<PlayerBloc, PlayerState, bool>(
+      selector: (state) => _isCurrent(state.song),
+      builder: (context, isPlaying) {
+        const primary = AppColors.primary;
         return Container(
           margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: widget.onTap,
+              onTap: onTap,
+              onLongPress: () =>
+                  showSongActions(context, song, extraActions: extraActions),
               borderRadius: BorderRadius.circular(8),
               child: Container(
                 decoration: BoxDecoration(
@@ -71,173 +71,77 @@ class _PlaylistTileState extends State<PlaylistTile> {
                   color: isPlaying
                       ? const Color(0xFF1A0F0F)
                       : Colors.transparent,
-                  border: isPlaying
-                      ? Border.all(
-                          color: const Color(
-                            Settings.primaryColor,
-                          ).withValues(alpha: 0.4),
-                          width: 1.5,
-                        )
-                      : null,
-                  boxShadow: isPlaying
-                      ? [
-                          BoxShadow(
-                            color: const Color(
-                              Settings.primaryColor,
-                            ).withValues(alpha: 0.1),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 0,
-                    horizontal: 8,
+                  border: Border.all(
+                    color: isPlaying
+                        ? primary.withValues(alpha: 0.4)
+                        : Colors.transparent,
+                    width: 1.5,
                   ),
-                  child: Row(
-                    children: [
-                      // Album Art with playing indicator
-                      Stack(
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  children: [
+                    _buildLeading(isPlaying),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            width: 50,
-                            height: 50,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(4),
-                              color: const Color(0xFF3A3A3A),
+                          Text(
+                            song.displayTitle,
+                            style: TextStyle(
+                              color: isPlaying ? primary : Colors.white,
+                              fontSize: 16,
+                              fontWeight: isPlaying
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
                             ),
-                            child:
-                                (widget.song.album != null &&
-                                    widget.song.albumArtist != null)
-                                ? FutureBuilder(
-                                    future: getAlbumArtPath(
-                                      widget.song.albumArtist!.join("/"),
-                                      widget.song.album!.join("/"),
-                                    ),
-                                    builder: (context, snapshot) {
-                                      if (snapshot.hasData) {
-                                        return ClipRRect(
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                          child: Image.file(
-                                            File(snapshot.data!),
-                                            fit: BoxFit.cover,
-                                            errorBuilder:
-                                                (context, error, stackTrace) =>
-                                                    AlbumArtPlaceholder(),
-                                          ),
-                                        );
-                                      }
-                                      return AlbumArtPlaceholder();
-                                    },
-                                  )
-                                : AlbumArtPlaceholder(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          // Playing indicator overlay
-                          if (isPlaying)
-                            Positioned.fill(
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(4),
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      const Color(
-                                        Settings.primaryColor,
-                                      ).withValues(alpha: 0.8),
-                                      const Color(
-                                        Settings.primaryColor,
-                                      ).withValues(alpha: 0.6),
-                                    ],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                  ),
-                                ),
-                                child: const Icon(
-                                  Icons.play_arrow,
-                                  color: Colors.white,
-                                  size: 24,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(width: 12),
-                      // Song Info
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.song.title?.join("/") ?? "",
-                              style: TextStyle(
-                                color: isPlaying
-                                    ? const Color(Settings.primaryColor)
-                                    : Colors.white,
-                                fontSize: 16,
-                                fontWeight: isPlaying
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            // const SizedBox(height: 4),
-                            Text(
-                              widget.song.artist?.join("/") ?? "",
-                              style: TextStyle(
-                                color: isPlaying
-                                    ? const Color(
-                                        Settings.primaryColor,
-                                      ).withValues(alpha: 0.9)
-                                    : Colors.white70,
-                                fontSize: 12,
-                                fontWeight: isPlaying
-                                    ? FontWeight.w500
-                                    : FontWeight.normal,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      // Duration (if available)
-                      if (widget.song.duration != null)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Text(
-                            _formatDuration(widget.song.duration!),
+                          Text(
+                            song.displayArtist,
                             style: TextStyle(
                               color: isPlaying
-                                  ? const Color(
-                                      Settings.primaryColor,
-                                    ).withValues(alpha: 0.8)
-                                  : Colors.white54,
+                                  ? primary.withValues(alpha: 0.9)
+                                  : Colors.white70,
                               fontSize: 12,
-                              fontWeight: isPlaying
-                                  ? FontWeight.w500
-                                  : FontWeight.normal,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (song.length > Duration.zero)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Text(
+                          secondsToTimeString(song.length.inSeconds),
+                          style: TextStyle(
+                            color: isPlaying
+                                ? primary.withValues(alpha: 0.8)
+                                : Colors.white54,
+                            fontSize: 12,
                           ),
                         ),
-                      // More options button
-                      IconButton(
-                        icon: Icon(
-                          Icons.more_vert,
-                          color: isPlaying
-                              ? const Color(
-                                  Settings.primaryColor,
-                                ).withValues(alpha: 0.8)
-                              : Colors.white54,
-                          size: 20,
-                        ),
-                        onPressed: onMorePressed,
                       ),
-                    ],
-                  ),
+                    IconButton(
+                      icon: Icon(
+                        Icons.more_vert,
+                        color: isPlaying
+                            ? primary.withValues(alpha: 0.8)
+                            : Colors.white54,
+                        size: 20,
+                      ),
+                      onPressed: () => showSongActions(
+                        context,
+                        song,
+                        extraActions: extraActions,
+                      ),
+                    ),
+                    ?trailing,
+                  ],
                 ),
               ),
             ),
@@ -247,10 +151,50 @@ class _PlaylistTileState extends State<PlaylistTile> {
     );
   }
 
-  String _formatDuration(Duration duration) {
-    String twoDigits(int n) => n.toString().padLeft(2, "0");
-    String twoDigitMinutes = twoDigits(duration.inMinutes.remainder(60));
-    String twoDigitSeconds = twoDigits(duration.inSeconds.remainder(60));
-    return "${duration.inHours > 0 ? '${twoDigits(duration.inHours)}:' : ''}$twoDigitMinutes:$twoDigitSeconds";
+  Widget _buildLeading(bool isPlaying) {
+    if (trackNumber != null) {
+      return SizedBox(
+        width: 32,
+        height: 50,
+        child: Center(
+          child: isPlaying
+              ? const Icon(Icons.graphic_eq, color: AppColors.primary, size: 20)
+              : Text(
+                  trackNumber! > 0 ? '$trackNumber' : '–',
+                  style: const TextStyle(color: Colors.white54, fontSize: 14),
+                ),
+        ),
+      );
+    }
+    return SizedBox(
+      width: 50,
+      height: 50,
+      child: Stack(
+        children: [
+          Positioned.fill(child: AlbumArt(song: song, size: 50)),
+          if (isPlaying)
+            Positioned.fill(
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(4),
+                  gradient: LinearGradient(
+                    colors: [
+                      AppColors.primary.withValues(alpha: 0.8),
+                      AppColors.primary.withValues(alpha: 0.6),
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                child: const Icon(
+                  Icons.play_arrow,
+                  color: Colors.white,
+                  size: 24,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }

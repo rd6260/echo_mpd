@@ -1,183 +1,155 @@
-import 'package:echo_mpd/service/lyrics_service.dart';
-import 'package:echo_mpd/service/mpd_remote_service.dart';
+import 'package:echo_mpd/bloc/lyrics/lyrics_bloc.dart';
+import 'package:echo_mpd/bloc/player/player_bloc.dart';
+import 'package:echo_mpd/bloc/player/progress_cubit.dart';
+import 'package:echo_mpd/core/theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-class LyricsView extends StatefulWidget {
+/// Shows lyrics from [LyricsBloc]; synced lyrics follow playback and can be
+/// tapped to seek.
+class LyricsView extends StatelessWidget {
   const LyricsView({super.key});
 
   @override
-  State<LyricsView> createState() => _LyricsViewState();
-}
-
-class _LyricsViewState extends State<LyricsView>
-    with SingleTickerProviderStateMixin {
-  final LyricsService _lyricsService = LyricsService();
-  final ScrollController _scrollController = ScrollController();
-
-  LyricsResult? _lyricsResult;
-  bool _isLoading = true;
-  int _currentLineIndex = 0;
-
-  late AnimationController _animationController;
-
-  @override
-  void initState() {
-    super.initState();
-    _animationController = AnimationController(
-      duration: const Duration(milliseconds: 80),
-      vsync: this,
-    );
-    _fetchLyrics();
-  }
-
-  @override
-  void dispose() {
-    _animationController.dispose();
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _fetchLyrics() async {
-    try {
-      var currentSong = MpdRemoteService.instance.currentSong.value;
-      final result = await _lyricsService.fetchLyrics(
-        artist: currentSong?.albumArtist?[0],
-        title: currentSong?.title?[0],
-      );
-      setState(() {
-        _lyricsResult = result;
-        _isLoading = false;
-      });
-    } catch (e) {
-      setState(() {
-        _isLoading = false;
-      });
-    }
-  }
-
-  int _getCurrentLineIndex(Duration? elapsed) {
-    if (_lyricsResult == null || elapsed == null) return 0;
-
-    final elapsedMs = elapsed.inMilliseconds;
-    int currentIndex = 0;
-
-    for (int i = 0; i < _lyricsResult!.lines.length; i++) {
-      if (elapsedMs >= _lyricsResult!.lines[i].startTimeMs) {
-        currentIndex = i;
-      } else {
-        break;
-      }
-    }
-
-    return currentIndex;
-  }
-
-  void _scrollToCurrentLine(int lineIndex) {
-    if (_scrollController.hasClients && _lyricsResult != null) {
-      final screenHeight = MediaQuery.of(context).size.height;
-      const lineHeight = 50.0;
-      final targetOffset =
-          (lineIndex * lineHeight) - (screenHeight / 2) + (lineHeight / 2);
-
-      _scrollController.animateTo(
-        targetOffset.clamp(0.0, _scrollController.position.maxScrollExtent),
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-      );
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return Container(
-      color: Colors.black,
-      child: ValueListenableBuilder<Duration?>(
-        valueListenable: MpdRemoteService.instance.elapsed,
-        builder: (context, elapsedDuration, child) {
-          if (_isLoading) {
+    return BlocBuilder<LyricsBloc, LyricsState>(
+      builder: (context, state) {
+        switch (state.status) {
+          case LyricsStatus.loading:
             return const Center(
               child: CircularProgressIndicator(
                 strokeWidth: 2,
                 color: Colors.white54,
               ),
             );
-          }
-
-          if (_lyricsResult == null || _lyricsResult!.lines.isEmpty) {
-            return const Center(
-              child: Text(
-                'No lyrics available',
-                style: TextStyle(color: Colors.white38, fontSize: 16),
+          case LyricsStatus.empty:
+          case LyricsStatus.failure:
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    state.status == LyricsStatus.empty
+                        ? 'No lyrics available'
+                        : 'Couldn\'t load lyrics',
+                    style: const TextStyle(color: Colors.white38, fontSize: 16),
+                  ),
+                  if (state.status == LyricsStatus.failure)
+                    TextButton(
+                      onPressed: () => context.read<LyricsBloc>().add(
+                        LyricsRequested(
+                          context.read<PlayerBloc>().state.song,
+                          force: true,
+                        ),
+                      ),
+                      child: const Text(
+                        'Retry',
+                        style: TextStyle(color: AppColors.primary),
+                      ),
+                    ),
+                ],
               ),
             );
-          }
+          case LyricsStatus.loaded:
+            return _LyricsLines(key: ValueKey(state.songFile), state: state);
+        }
+      },
+    );
+  }
+}
 
-          final newCurrentLineIndex = _getCurrentLineIndex(elapsedDuration);
+class _LyricsLines extends StatefulWidget {
+  const _LyricsLines({super.key, required this.state});
+  final LyricsState state;
 
-          if (newCurrentLineIndex != _currentLineIndex) {
-            _currentLineIndex = newCurrentLineIndex;
-            _animationController.forward().then((_) {
-              _animationController.reset();
-            });
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _scrollToCurrentLine(_currentLineIndex);
-            });
-          }
+  @override
+  State<_LyricsLines> createState() => _LyricsLinesState();
+}
 
-          return ListView.builder(
-            controller: _scrollController,
-            itemCount: _lyricsResult!.lines.length,
-            itemBuilder: (context, index) {
-              final line = _lyricsResult!.lines[index];
-              final isCurrentLine = index == _currentLineIndex;
-              final isPastLine = index < _currentLineIndex;
+class _LyricsLinesState extends State<_LyricsLines> {
+  static const double _lineHeight = 56;
+  final ScrollController _scrollController = ScrollController();
+  int _currentLine = -1;
 
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                height: 50,
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollTo(int index) {
+    if (!_scrollController.hasClients) return;
+    final viewport = _scrollController.position.viewportDimension;
+    final target = index * _lineHeight - viewport / 2 + _lineHeight / 2;
+    _scrollController.animateTo(
+      target.clamp(0.0, _scrollController.position.maxScrollExtent),
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Color _lineColor(bool isCurrent, bool isPast) {
+    if (!widget.state.synced) return Colors.white70;
+    if (isCurrent) return Colors.white;
+    if (isPast) return Colors.white54;
+    return Colors.white30;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = widget.state.lines;
+    return BlocConsumer<ProgressCubit, Duration>(
+      listenWhen: (_, _) => widget.state.synced,
+      listener: (context, position) {
+        final index = widget.state.lineIndexAt(position);
+        if (index != _currentLine) {
+          _currentLine = index;
+          WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(index));
+        }
+      },
+      buildWhen: (a, b) =>
+          widget.state.synced &&
+          widget.state.lineIndexAt(a) != widget.state.lineIndexAt(b),
+      builder: (context, position) {
+        final current = widget.state.lineIndexAt(position);
+        return ListView.builder(
+          controller: _scrollController,
+          padding: const EdgeInsets.symmetric(vertical: 120),
+          itemCount: lines.length,
+          itemExtent: _lineHeight,
+          itemBuilder: (context, index) {
+            final line = lines[index];
+            final isCurrent = index == current;
+            final isPast = index < current;
+            return InkWell(
+              onTap: widget.state.synced
+                  ? () => context.read<PlayerBloc>().add(
+                      SeekRequested(Duration(milliseconds: line.startTimeMs)),
+                    )
+                  : null,
+              child: Container(
                 alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 300),
                   style: TextStyle(
-                    fontSize: isCurrentLine ? 22 : 16,
-                    fontWeight: isCurrentLine
-                        ? FontWeight.w600
-                        : FontWeight.w400,
-                    color: _getLineColor(isCurrentLine, isPastLine),
-                    height: 1.4,
-                    shadows: isCurrentLine
-                        ? [
-                            const Shadow(
-                              blurRadius: 8,
-                              color: Colors.black54,
-                              offset: Offset(0, 1),
-                            ),
-                          ]
-                        : [],
+                    fontSize: isCurrent ? 22 : 16,
+                    fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w400,
+                    color: _lineColor(isCurrent, isPast),
+                    height: 1.3,
                   ),
-                  child: AnimatedScale(
-                    duration: const Duration(milliseconds: 200),
-                    scale: isCurrentLine ? 1.0 : 0.95,
-                    child: Text(
-                      line.text,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                  child: Text(
+                    line.text,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              );
-            },
-          );
-        },
-      ),
+              ),
+            );
+          },
+        );
+      },
     );
-  }
-
-  Color _getLineColor(bool isCurrentLine, bool isPastLine) {
-    if (isCurrentLine) return Colors.greenAccent.shade100;
-    if (isPastLine) return Colors.white70;
-    return Colors.white38;
   }
 }

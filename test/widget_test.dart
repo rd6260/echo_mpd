@@ -1,30 +1,49 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
+import 'package:echo_mpd/app.dart';
+import 'package:flutter/widgets.dart';
+import 'package:echo_mpd/data/settings_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:echo_mpd/main.dart';
+import 'helpers/mock_mpd_repository.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('shows the connection dialog when no server is saved', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final mpd = MockMpdRepository(connected: false);
+    when(() => mpd.pause()).thenReturn(null);
+    when(() => mpd.resume()).thenReturn(null);
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    await tester.pumpWidget(EchoApp(mpd: mpd, settings: SettingsRepository()));
+    await tester.pump(); // load settings
+    await tester.pump(const Duration(milliseconds: 400)); // dialog delay
+    await tester.pump(const Duration(milliseconds: 400)); // dialog animation
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+    expect(find.text('Connect'), findsWidgets);
+  });
+
+  testWidgets('enters the main screen after connecting', (tester) async {
+    SharedPreferences.setMockInitialValues({'mpd_ip': 'box', 'mpd_port': 6600});
+    final mpd = MockMpdRepository();
+    when(() => mpd.connect(host: 'box', port: 6600)).thenAnswer((_) async {});
+    when(() => mpd.allSongs()).thenAnswer((_) async => []);
+    when(() => mpd.playlistSongs(any())).thenAnswer((_) async => []);
+    when(() => mpd.listPlaylists()).thenAnswer((_) async => []);
+    when(() => mpd.pause()).thenReturn(null);
+    when(() => mpd.resume()).thenReturn(null);
+
+    await tester.pumpWidget(EchoApp(mpd: mpd, settings: SettingsRepository()));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Nothing playing'), findsOneWidget);
+    expect(find.text('QUEUE'), findsOneWidget);
+    verify(() => mpd.connect(host: 'box', port: 6600)).called(1);
+
+    // Unmount to dispose timers/streams.
+    await tester.pumpWidget(const SizedBox());
   });
 }

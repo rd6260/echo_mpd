@@ -1,0 +1,134 @@
+import 'package:bloc_test/bloc_test.dart';
+import 'package:echo_mpd/bloc/connection/connection_bloc.dart';
+import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/settings_repository.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../helpers/mock_mpd_repository.dart';
+
+class MockSettingsRepository extends Mock implements SettingsRepository {}
+
+void main() {
+  setUpAll(() {
+    registerFallbackValue(const ServerConfig(host: '', port: 0));
+  });
+
+  late MockMpdRepository mpd;
+  late MockSettingsRepository settings;
+
+  setUp(() {
+    mpd = MockMpdRepository(connected: false);
+    settings = MockSettingsRepository();
+    when(() => settings.saveServer(any())).thenAnswer((_) async {});
+    when(() => settings.clearServer()).thenAnswer((_) async {});
+    when(() => mpd.disconnect()).thenAnswer((_) async {});
+  });
+
+  MpdConnectionBloc build() => MpdConnectionBloc(mpd: mpd, settings: settings);
+
+  blocTest<MpdConnectionBloc, MpdConnectionState>(
+    'goes idle when no server is saved',
+    setUp: () =>
+        when(() => settings.loadServer()).thenAnswer((_) async => null),
+    build: build,
+    act: (b) => b.add(const ConnectionStarted()),
+    expect: () => [
+      const MpdConnectionState(phase: ConnectionPhase.initializing),
+      const MpdConnectionState(phase: ConnectionPhase.idle),
+    ],
+  );
+
+  blocTest<MpdConnectionBloc, MpdConnectionState>(
+    'auto-connects with the saved server',
+    setUp: () {
+      when(() => settings.loadServer()).thenAnswer(
+        (_) async => const ServerConfig(host: '10.0.0.2', port: 6600),
+      );
+      when(
+        () => mpd.connect(host: '10.0.0.2', port: 6600),
+      ).thenAnswer((_) async {});
+    },
+    build: build,
+    act: (b) => b.add(const ConnectionStarted()),
+    expect: () => [
+      const MpdConnectionState(phase: ConnectionPhase.initializing),
+      const MpdConnectionState(
+        phase: ConnectionPhase.connecting,
+        host: '10.0.0.2',
+        port: 6600,
+      ),
+      const MpdConnectionState(
+        phase: ConnectionPhase.connected,
+        host: '10.0.0.2',
+        port: 6600,
+      ),
+    ],
+  );
+
+  blocTest<MpdConnectionBloc, MpdConnectionState>(
+    'reports a readable error and does not save on failure',
+    setUp: () => when(
+      () => mpd.connect(host: 'box', port: 6600),
+    ).thenThrow(Exception('SocketException: Connection refused')),
+    build: build,
+    act: (b) => b.add(const ConnectionRequested(host: ' box ', port: 6600)),
+    expect: () => [
+      const MpdConnectionState(
+        phase: ConnectionPhase.connecting,
+        host: 'box',
+        port: 6600,
+      ),
+      isA<MpdConnectionState>()
+          .having((s) => s.phase, 'phase', ConnectionPhase.failure)
+          .having((s) => s.errorMessage, 'error', contains('refused')),
+    ],
+    verify: (_) => verifyNever(() => settings.saveServer(any())),
+  );
+
+  blocTest<MpdConnectionBloc, MpdConnectionState>(
+    'rejects an invalid port without connecting',
+    build: build,
+    act: (b) => b.add(const ConnectionRequested(host: 'box', port: 70000)),
+    expect: () => [
+      isA<MpdConnectionState>().having(
+        (s) => s.phase,
+        'phase',
+        ConnectionPhase.failure,
+      ),
+    ],
+    verify: (_) => verifyNever(
+      () => mpd.connect(
+        host: any(named: 'host'),
+        port: any(named: 'port'),
+      ),
+    ),
+  );
+
+  blocTest<MpdConnectionBloc, MpdConnectionState>(
+    'mirrors reconnecting / connected from the repository while in app',
+    build: build,
+    seed: () => const MpdConnectionState(phase: ConnectionPhase.connected),
+    act: (b) async {
+      mpd.connection.add(MpdConnectionStatus.reconnecting);
+      await Future<void>.delayed(Duration.zero);
+      mpd.connection.add(MpdConnectionStatus.connected);
+    },
+    expect: () => [
+      const MpdConnectionState(phase: ConnectionPhase.reconnecting),
+      const MpdConnectionState(phase: ConnectionPhase.connected),
+    ],
+  );
+
+  blocTest<MpdConnectionBloc, MpdConnectionState>(
+    'disconnect with forget clears saved settings',
+    build: build,
+    seed: () => const MpdConnectionState(phase: ConnectionPhase.connected),
+    act: (b) => b.add(const DisconnectRequested(forgetServer: true)),
+    expect: () => [const MpdConnectionState(phase: ConnectionPhase.idle)],
+    verify: (_) {
+      verify(() => mpd.disconnect()).called(1);
+      verify(() => settings.clearServer()).called(1);
+    },
+  );
+}

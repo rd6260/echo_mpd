@@ -26,12 +26,32 @@ A clean, modern, and feature-rich mobile remote for [MPD (Music Player Daemon)](
 
 
 
+## 🏗️ Architecture
+
+State management uses [flutter_bloc](https://pub.dev/packages/flutter_bloc):
+
+- `lib/data/` – repositories. `MpdRepository` owns the MPD connections (a command
+  connection plus an `idle` connection that streams server changes), auto-reconnects
+  and pauses while the app is in the background. `AlbumArtRepository` resolves covers
+  (disk cache → Last.fm → embedded art via MPD).
+- `lib/bloc/` – one bloc per concern: connection, player (+ `ProgressCubit` ticker),
+  queue, favorites, library, playlists, playlist detail, search, lyrics, settings.
+- `lib/screen/`, `lib/widgets/` – UI only; no direct MPD access.
+
+### Tests
+
+```sh
+flutter test                                    # unit, bloc and widget tests
+MPD_TEST_PORT=6611 flutter test test/integration  # against a disposable MPD server
+```
+
 ## 📝 TODOs & 🐞 Known Issues
 
 ### 🧩 Features & Improvements
-- 📱 Add missing screens to complete the UI flow  
-- 🎵 Implement playlist management functionality  
-- 🎨 Develop a consistent theme management system  
+- ✅ Missing screens (tracks, albums, artists, playlists, search, settings)
+- ✅ Playlist management (create, rename, delete, reorder, add/remove songs)
+- ✅ Consistent theme (`lib/core/theme.dart`)
+- 🔜 Media notification / lock-screen controls
 
 ### 🐞 Known Issues
 *(No major issues reported yet)*  
