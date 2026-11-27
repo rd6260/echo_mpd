@@ -3,6 +3,7 @@ import 'package:echo_mpd/bloc/settings/settings_bloc.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/data/album_art_repository.dart';
 import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/settings_repository.dart';
 import 'package:echo_mpd/service/lyrics_service.dart';
 import 'package:echo_mpd/utils/time_format_utils.dart';
 import 'package:echo_mpd/widgets/dialogs.dart';
@@ -19,6 +20,7 @@ class SettingsScreen extends StatelessWidget {
         mpd: context.read<MpdRepository>(),
         albumArt: context.read<AlbumArtRepository>(),
         lyrics: context.read<LyricsService>(),
+        settings: context.read<SettingsRepository>(),
       ),
       child: const _SettingsView(),
     );
@@ -187,6 +189,41 @@ class _SettingsView extends StatelessWidget {
                       ? null
                       : () => bloc.add(const DatabaseUpdateRequested()),
                 ),
+                const _Section('LYRICS'),
+                ListTile(
+                  leading: const Icon(
+                    Icons.lyrics_outlined,
+                    color: Colors.white70,
+                  ),
+                  title: const Text(
+                    'Lyrics provider',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  subtitle: Text(
+                    state.lyricsSource == LyricsSource.lrclib
+                        ? 'Free, open lyrics database'
+                        : 'Unofficial Musixmatch API',
+                    style: const TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                  trailing: DropdownButton<LyricsSource>(
+                    value: state.lyricsSource,
+                    dropdownColor: AppColors.surfaceHigh,
+                    underline: const SizedBox.shrink(),
+                    style: const TextStyle(color: Colors.white),
+                    items: [
+                      for (final source in LyricsSource.values)
+                        DropdownMenuItem(
+                          value: source,
+                          child: Text(source.label),
+                        ),
+                    ],
+                    onChanged: (source) {
+                      if (source != null) {
+                        bloc.add(LyricsSourceChanged(source));
+                      }
+                    },
+                  ),
+                ),
                 const _Section('STORAGE'),
                 _Tile(
                   icon: Icons.cleaning_services_outlined,
@@ -200,7 +237,7 @@ class _SettingsView extends StatelessWidget {
                   icon: Icons.info_outline,
                   title: 'Echo MPD',
                   subtitle:
-                      'A modern MPD client. Album art from Last.fm, lyrics from Musixmatch.',
+                      'A modern MPD client. Album art from Last.fm, lyrics from LRCLIB or Musixmatch.',
                 ),
               ],
             );

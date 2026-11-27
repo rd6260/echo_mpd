@@ -1,3 +1,4 @@
+import 'package:echo_mpd/service/lyrics_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ServerConfig {
@@ -6,7 +7,7 @@ class ServerConfig {
   final int port;
 }
 
-/// Persists user preferences (currently the MPD server address).
+/// Persists user preferences: the MPD server address and the lyrics source.
 class SettingsRepository {
   SettingsRepository({Future<SharedPreferences>? prefs})
     : _prefs = prefs ?? SharedPreferences.getInstance();
@@ -15,6 +16,7 @@ class SettingsRepository {
 
   static const _hostKey = 'mpd_ip';
   static const _portKey = 'mpd_port';
+  static const _lyricsSourceKey = 'lyrics_source';
 
   Future<ServerConfig?> loadServer() async {
     final prefs = await _prefs;
@@ -34,5 +36,15 @@ class SettingsRepository {
     final prefs = await _prefs;
     await prefs.remove(_hostKey);
     await prefs.remove(_portKey);
+  }
+
+  Future<LyricsSource> loadLyricsSource() async {
+    final prefs = await _prefs;
+    return LyricsSource.fromName(prefs.getString(_lyricsSourceKey));
+  }
+
+  Future<void> saveLyricsSource(LyricsSource source) async {
+    final prefs = await _prefs;
+    await prefs.setString(_lyricsSourceKey, source.name);
   }
 }

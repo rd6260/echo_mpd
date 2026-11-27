@@ -163,30 +163,20 @@ class _QueueScreenState extends State<QueueScreen>
   Widget _buildTile(List<MpdSong> queue, int index) {
     final song = queue[index];
     final bloc = context.read<QueueBloc>();
-    return Dismissible(
+    return ReorderableDelayedDragStartListener(
       key: ValueKey('queue-${song.id ?? song.file}-$index'),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 32),
-        color: AppColors.primary.withValues(alpha: 0.8),
-        child: const Icon(Icons.delete_outline, color: Colors.white),
-      ),
-      onDismissed: (_) => bloc.add(QueueSongRemoved(song)),
-      child: ReorderableDelayedDragStartListener(
-        index: index,
-        child: PlaylistTile(
-          song: song,
-          match: CurrentSongMatch.queueId,
-          onTap: () => bloc.add(QueueSongTapped(song)),
-          extraActions: [
-            SongAction(
-              icon: Icons.remove_circle_outline,
-              label: 'Remove from Queue',
-              onTap: () => bloc.add(QueueSongRemoved(song)),
-            ),
-          ],
-        ),
+      index: index,
+      child: PlaylistTile(
+        song: song,
+        match: CurrentSongMatch.queueId,
+        onTap: () => bloc.add(QueueSongTapped(song)),
+        extraActions: [
+          SongAction(
+            icon: Icons.remove_circle_outline,
+            label: 'Remove from Queue',
+            onTap: () => bloc.add(QueueSongRemoved(song)),
+          ),
+        ],
       ),
     );
   }

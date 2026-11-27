@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:dart_mpd/dart_mpd.dart';
+import 'package:echo_mpd/core/song_extensions.dart';
 import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/settings_repository.dart';
 import 'package:echo_mpd/service/lyrics_service.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -20,12 +22,15 @@ sealed class LyricsEvent extends Equatable {
 
 /// Fetch lyrics for [song]. With [force], bypasses the cache.
 final class LyricsRequested extends LyricsEvent {
-  const LyricsRequested(this.song, {this.force = false});
+  const LyricsRequested(this.song, {this.force = false, this.source});
   final MpdSong? song;
   final bool force;
 
+  /// Use this provider instead of the one configured in settings.
+  final LyricsSource? source;
+
   @override
-  List<Object?> get props => [song?.file, force];
+  List<Object?> get props => [song?.file, force, source];
 }
 
 // ---------------------------------------------------------------------------
@@ -40,6 +45,8 @@ class LyricsState extends Equatable {
     this.songFile,
     this.lines = const [],
     this.synced = false,
+    this.instrumental = false,
+    this.source,
   });
 
   final LyricsStatus status;
@@ -48,6 +55,11 @@ class LyricsState extends Equatable {
 
   /// Whether the lines carry real timestamps.
   final bool synced;
+
+  final bool instrumental;
+
+  /// Provider the lyrics came from (or were last looked up in).
+  final LyricsSource? source;
 
   /// Index of the line being sung at [position].
   int lineIndexAt(Duration position) {
@@ -65,7 +77,14 @@ class LyricsState extends Equatable {
   }
 
   @override
-  List<Object?> get props => [status, songFile, lines, synced];
+  List<Object?> get props => [
+    status,
+    songFile,
+    lines,
+    synced,
+    instrumental,
+    source,
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -74,9 +93,13 @@ class LyricsState extends Equatable {
 
 /// Lyrics for the current song; follows song changes automatically.
 class LyricsBloc extends Bloc<LyricsEvent, LyricsState> {
-  LyricsBloc({required MpdRepository mpd, required LyricsService service})
-    : _service = service,
-      super(const LyricsState()) {
+  LyricsBloc({
+    required MpdRepository mpd,
+    required LyricsService service,
+    required SettingsRepository settings,
+  }) : _service = service,
+       _settings = settings,
+       super(const LyricsState()) {
     on<LyricsRequested>(_onRequested, transformer: restartable());
 
     _sub = mpd.currentSongStream
@@ -86,6 +109,7 @@ class LyricsBloc extends Bloc<LyricsEvent, LyricsState> {
   }
 
   final LyricsService _service;
+  final SettingsRepository _settings;
   late final StreamSubscription<MpdSong?> _sub;
 
   Future<void> _onRequested(
@@ -94,6 +118,7 @@ class LyricsBloc extends Bloc<LyricsEvent, LyricsState> {
   ) async {
     final song = event.song;
     if (!event.force &&
+        event.source == null &&
         song?.file == state.songFile &&
         state.status != LyricsStatus.loading &&
         state.status != LyricsStatus.failure) {
@@ -103,16 +128,31 @@ class LyricsBloc extends Bloc<LyricsEvent, LyricsState> {
       emit(const LyricsState(status: LyricsStatus.empty));
       return;
     }
-    emit(LyricsState(status: LyricsStatus.loading, songFile: song.file));
+    final source = event.source ?? await _settings.loadLyricsSource();
+    emit(
+      LyricsState(
+        status: LyricsStatus.loading,
+        songFile: song.file,
+        source: source,
+      ),
+    );
     try {
       final result = await _service.fetchLyrics(
         artist: song.artist?.firstOrNull ?? song.albumArtist?.firstOrNull,
         title: song.title?.firstOrNull,
         album: song.album?.firstOrNull,
+        duration: song.length,
+        source: source,
         forceRefresh: event.force,
       );
       if (result == null || result.lines.isEmpty) {
-        emit(LyricsState(status: LyricsStatus.empty, songFile: song.file));
+        emit(
+          LyricsState(
+            status: LyricsStatus.empty,
+            songFile: song.file,
+            source: source,
+          ),
+        );
         return;
       }
       final synced =
@@ -125,10 +165,18 @@ class LyricsBloc extends Bloc<LyricsEvent, LyricsState> {
           songFile: song.file,
           lines: result.lines,
           synced: synced,
+          instrumental: result.isInstrumental,
+          source: source,
         ),
       );
     } catch (_) {
-      emit(LyricsState(status: LyricsStatus.failure, songFile: song.file));
+      emit(
+        LyricsState(
+          status: LyricsStatus.failure,
+          songFile: song.file,
+          source: source,
+        ),
+      );
     }
   }
 

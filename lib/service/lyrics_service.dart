@@ -5,6 +5,22 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as path;
 
+/// Where lyrics are fetched from.
+enum LyricsSource {
+  lrclib('LRCLIB'),
+  musixmatch('Musixmatch');
+
+  const LyricsSource(this.label);
+  final String label;
+
+  static const LyricsSource defaultSource = LyricsSource.lrclib;
+
+  static LyricsSource fromName(String? name) => LyricsSource.values.firstWhere(
+    (s) => s.name == name,
+    orElse: () => defaultSource,
+  );
+}
+
 /// Exception thrown when lyrics service operations fail
 class LyricsServiceException implements Exception {
   final String message;
@@ -34,8 +50,9 @@ class LyricsLine {
 
   /// Creates a LyricsLine from LRC format line
   factory LyricsLine.fromLrcLine(String lrcLine) {
-    final timeRegex = RegExp(r'\[(\d{2}):(\d{2})\.(\d{2})\](.*)');
-    final match = timeRegex.firstMatch(lrcLine);
+    // [mm:ss], [mm:ss.c], [mm:ss.cc] or [mm:ss.ccc]
+    final timeRegex = RegExp(r'^\[(\d+):(\d{2})(?:[.:](\d{1,3}))?\](.*)$');
+    final match = timeRegex.firstMatch(lrcLine.trim());
 
     if (match == null) {
       return LyricsLine(text: lrcLine, startTimeMs: 0);
@@ -43,11 +60,12 @@ class LyricsLine {
 
     final minutes = int.parse(match.group(1)!);
     final seconds = int.parse(match.group(2)!);
-    final hundredths = int.parse(match.group(3)!);
-    final text = match.group(4)!;
+    final fraction = match.group(3);
+    // Scale the fraction to milliseconds: "5" → 500, "05" → 50, "005" → 5.
+    final millis = fraction == null ? 0 : int.parse(fraction.padRight(3, '0'));
+    final text = match.group(4)!.trim();
 
-    final startTimeMs =
-        (minutes * 60 * 1000) + (seconds * 1000) + (hundredths * 10);
+    final startTimeMs = (minutes * 60 * 1000) + (seconds * 1000) + millis;
 
     return LyricsLine(text: text, startTimeMs: startTimeMs);
   }
@@ -73,6 +91,7 @@ class LyricsLine {
 /// Configuration for the lyrics service
 class LyricsServiceConfig {
   final String baseUrl;
+  final String lrclibBaseUrl;
   final String appId;
   final Duration timeout;
   final bool enableLogging;
@@ -81,6 +100,7 @@ class LyricsServiceConfig {
 
   const LyricsServiceConfig({
     this.baseUrl = "https://apic.musixmatch.com/ws/1.1",
+    this.lrclibBaseUrl = "https://lrclib.net/api",
     this.appId = "web-desktop-app-v1.0",
     this.timeout = const Duration(seconds: 30),
     this.enableLogging = false,
@@ -131,17 +151,21 @@ class LyricsResult {
   String get plainText => lines.map((line) => line.text).join('\n');
 }
 
-/// Service for fetching song lyrics from Musixmatch API with caching support
+/// Fetches song lyrics from LRCLIB or Musixmatch, with an on-disk cache per
+/// source.
 class LyricsService {
   final LyricsServiceConfig _config;
   final http.Client _httpClient;
   String? _token;
   Directory? _cacheDir;
 
+  /// Identifies the app to LRCLIB, as its API documentation asks.
+  static const _userAgent = 'Echo MPD (MPD client)';
+
   /// Creates a new LyricsService instance
-  LyricsService([LyricsServiceConfig? config])
+  LyricsService([LyricsServiceConfig? config, http.Client? httpClient])
     : _config = config ?? const LyricsServiceConfig(),
-      _httpClient = http.Client();
+      _httpClient = httpClient ?? http.Client();
 
   /// Disposes of the HTTP client resources
   void dispose() {
@@ -174,13 +198,21 @@ class LyricsService {
   }
 
   /// Generates a safe filename for caching
-  String _getSafeFilename(String artist, String title, String? album) {
+  String _getSafeFilename(
+    String artist,
+    String title,
+    String? album,
+    LyricsSource source,
+  ) {
     // Remove invalid characters and limit length
     final cleanArtist = artist.replaceAll(RegExp(r'[^\w\s-]'), '').trim();
     final cleanTitle = title.replaceAll(RegExp(r'[^\w\s-]'), '').trim();
     final cleanAlbum = album?.replaceAll(RegExp(r'[^\w\s-]'), '').trim();
 
     String filename = "${cleanArtist}_$cleanTitle";
+    if (source != LyricsSource.musixmatch) {
+      filename = "${source.name}_$filename";
+    }
     if (cleanAlbum != null && cleanAlbum.isNotEmpty) {
       filename += "_$cleanAlbum";
     }
@@ -194,10 +226,15 @@ class LyricsService {
   }
 
   /// Gets the cache file for given song details
-  File? _getCacheFile(String artist, String title, String? album) {
+  File? _getCacheFile(
+    String artist,
+    String title,
+    String? album,
+    LyricsSource source,
+  ) {
     if (_cacheDir == null) return null;
 
-    final filename = _getSafeFilename(artist, title, album);
+    final filename = _getSafeFilename(artist, title, album, source);
     return File(path.join(_cacheDir!.path, filename));
   }
 
@@ -206,11 +243,12 @@ class LyricsService {
     String artist,
     String title,
     String? album,
+    LyricsSource source,
   ) async {
     if (!_config.enableCaching) return null;
 
     await _initializeCacheDir();
-    final cacheFile = _getCacheFile(artist, title, album);
+    final cacheFile = _getCacheFile(artist, title, album, source);
 
     if (cacheFile == null || !await cacheFile.exists()) {
       return null;
@@ -270,11 +308,16 @@ class LyricsService {
   }
 
   /// Saves lyrics to cache file
-  Future<void> _saveToCache(LyricsResult result) async {
+  Future<void> _saveToCache(LyricsResult result, LyricsSource source) async {
     if (!_config.enableCaching) return;
 
     await _initializeCacheDir();
-    final cacheFile = _getCacheFile(result.artist, result.title, result.album);
+    final cacheFile = _getCacheFile(
+      result.artist,
+      result.title,
+      result.album,
+      source,
+    );
 
     if (cacheFile == null) return;
 
@@ -350,7 +393,9 @@ class LyricsService {
   /// - [artist]: The artist name (required)
   /// - [title]: The song title (required)
   /// - [album]: The album name (optional)
-  /// - [synced]: Whether to fetch synced lyrics with timestamps (default: true)
+  /// - [duration]: The track length, used by LRCLIB to pick the right match
+  /// - [source]: Where to fetch from (default: [LyricsSource.defaultSource])
+  /// - [synced]: Whether to prefer synced lyrics with timestamps (default: true)
   /// - [forceRefresh]: Whether to bypass cache and fetch fresh data (default: false)
   ///
   /// Returns a [LyricsResult] if successful, null if no lyrics found
@@ -360,6 +405,8 @@ class LyricsService {
     required String? artist,
     required String? title,
     String? album,
+    Duration? duration,
+    LyricsSource source = LyricsSource.defaultSource,
     bool synced = true,
     bool forceRefresh = false,
   }) async {
@@ -367,61 +414,35 @@ class LyricsService {
     try {
       // Try to load from cache first (unless force refresh is requested)
       if (!forceRefresh) {
-        final cachedResult = await _loadFromCache(artist, title, album);
+        final cachedResult = await _loadFromCache(artist, title, album, source);
         if (cachedResult != null) {
-          _log("Using cached lyrics for '$title' by '$artist'");
+          _log("Using cached ${source.label} lyrics for '$title' by '$artist'");
           return cachedResult;
         }
       }
 
-      // Ensure we have a valid token
-      await _ensureValidToken();
-
-      // Search for lyrics
-      final lyricsData = await _findLyrics(
-        artist: artist,
-        title: title,
-        album: album,
-      );
-
-      if (lyricsData == null) {
-        _log("No lyrics found for '$title' by '$artist'");
-        return null;
-      }
-
-      // Handle instrumental tracks
-      if (lyricsData['instrumental'] == true) {
-        final result = LyricsResult(
-          lines: [LyricsLine(text: "♪ Instrumental ♪", startTimeMs: 0)],
-          isInstrumental: true,
+      final result = switch (source) {
+        LyricsSource.lrclib => await _fetchFromLrclib(
           artist: artist,
           title: title,
           album: album,
-        );
+          duration: duration,
+          synced: synced,
+        ),
+        LyricsSource.musixmatch => await _fetchFromMusixmatch(
+          artist: artist,
+          title: title,
+          album: album,
+          synced: synced,
+        ),
+      };
 
-        // Save instrumental info to cache
-        await _saveToCache(result);
-        return result;
-      }
-
-      // Parse lyrics
-      final lines = _parseLyrics(lyricsData, synced);
-      if (lines.isEmpty) {
-        _log("Failed to parse lyrics for '$title' by '$artist'");
+      if (result == null) {
+        _log("No ${source.label} lyrics found for '$title' by '$artist'");
         return null;
       }
 
-      final result = LyricsResult(
-        lines: lines,
-        isInstrumental: false,
-        artist: artist,
-        title: title,
-        album: album,
-      );
-
-      // Save to cache
-      await _saveToCache(result);
-
+      await _saveToCache(result, source);
       return result;
     } catch (e) {
       if (e is LyricsServiceException) rethrow;
@@ -430,6 +451,216 @@ class LyricsService {
         'FETCH_ERROR',
       );
     }
+  }
+
+  LyricsResult _instrumental(String artist, String title, String? album) {
+    return LyricsResult(
+      lines: const [LyricsLine(text: "♪ Instrumental ♪", startTimeMs: 0)],
+      isInstrumental: true,
+      artist: artist,
+      title: title,
+      album: album,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // LRCLIB (https://lrclib.net/docs)
+  // ---------------------------------------------------------------------------
+
+  Future<LyricsResult?> _fetchFromLrclib({
+    required String artist,
+    required String title,
+    String? album,
+    Duration? duration,
+    required bool synced,
+  }) async {
+    // Exact match first; it needs the duration to be reliable.
+    Map<String, dynamic>? record;
+    if (duration != null && duration > Duration.zero) {
+      record = await _lrclibGet('get', {
+        'track_name': title,
+        'artist_name': artist,
+        if (album != null && album.isNotEmpty) 'album_name': album,
+        'duration': duration.inSeconds.toString(),
+      });
+    }
+    record ??= _pickLrclibResult(
+      await _lrclibSearch({'track_name': title, 'artist_name': artist}),
+      duration,
+    );
+    if (record == null) return null;
+
+    if (record['instrumental'] == true) {
+      return _instrumental(artist, title, album);
+    }
+
+    final syncedLyrics = record['syncedLyrics'] as String?;
+    final plainLyrics = record['plainLyrics'] as String?;
+    final List<LyricsLine> lines;
+    if (synced && syncedLyrics != null && syncedLyrics.trim().isNotEmpty) {
+      lines = parseLrc(syncedLyrics);
+    } else if (plainLyrics != null && plainLyrics.trim().isNotEmpty) {
+      lines = _plainLines(plainLyrics);
+    } else {
+      return null;
+    }
+    if (lines.isEmpty) return null;
+
+    return LyricsResult(
+      lines: lines,
+      isInstrumental: false,
+      artist: artist,
+      title: title,
+      album: album,
+    );
+  }
+
+  /// Picks the best search result: closest duration, preferring synced lyrics.
+  Map<String, dynamic>? _pickLrclibResult(
+    List<Map<String, dynamic>> results,
+    Duration? duration,
+  ) {
+    final usable = results
+        .where(
+          (r) =>
+              r['instrumental'] == true ||
+              (r['syncedLyrics'] as String? ?? '').isNotEmpty ||
+              (r['plainLyrics'] as String? ?? '').isNotEmpty,
+        )
+        .toList();
+    if (usable.isEmpty) return null;
+
+    double score(Map<String, dynamic> r) {
+      var penalty = 0.0;
+      final d = (r['duration'] as num?)?.toDouble();
+      if (duration != null && d != null) {
+        penalty += (d - duration.inSeconds).abs();
+      }
+      if ((r['syncedLyrics'] as String? ?? '').isEmpty) penalty += 5;
+      return penalty;
+    }
+
+    usable.sort((a, b) => score(a).compareTo(score(b)));
+    final best = usable.first;
+    // Way off in length: probably a different recording.
+    final d = (best['duration'] as num?)?.toDouble();
+    if (duration != null && d != null && (d - duration.inSeconds).abs() > 20) {
+      return null;
+    }
+    return best;
+  }
+
+  Future<Map<String, dynamic>?> _lrclibGet(
+    String endpoint,
+    Map<String, String> params,
+  ) async {
+    final body = await _lrclibRequest(endpoint, params);
+    return body is Map<String, dynamic> ? body : null;
+  }
+
+  Future<List<Map<String, dynamic>>> _lrclibSearch(
+    Map<String, String> params,
+  ) async {
+    final body = await _lrclibRequest('search', params);
+    if (body is! List) return const [];
+    return body.whereType<Map<String, dynamic>>().toList();
+  }
+
+  /// Returns the decoded JSON body, or null when LRCLIB has no match (404).
+  Future<Object?> _lrclibRequest(
+    String endpoint,
+    Map<String, String> params,
+  ) async {
+    final uri = Uri.parse(
+      "${_config.lrclibBaseUrl}/$endpoint",
+    ).replace(queryParameters: params);
+    try {
+      final response = await _httpClient
+          .get(uri, headers: {'User-Agent': _userAgent})
+          .timeout(_config.timeout);
+      if (response.statusCode == 404) return null;
+      if (response.statusCode != 200) {
+        throw LyricsServiceException(
+          "LRCLIB request failed with status ${response.statusCode}",
+          'SEARCH_FAILED',
+        );
+      }
+      return json.decode(utf8.decode(response.bodyBytes));
+    } on SocketException {
+      throw const LyricsServiceException(
+        "Network error while searching for lyrics",
+        'NETWORK_ERROR',
+      );
+    }
+  }
+
+  /// Parses an LRC document. Metadata tags are skipped and lines with several
+  /// timestamps (`[00:12.00][01:30.00]chorus`) are expanded.
+  static List<LyricsLine> parseLrc(String lrc) {
+    final lines = <LyricsLine>[];
+    final stamp = RegExp(r'\[(\d+):(\d{2})(?:[.:](\d{1,3}))?\]');
+    for (final raw in lrc.split(RegExp(r'\r?\n'))) {
+      final matches = stamp.allMatches(raw).toList();
+      if (matches.isEmpty || matches.first.start != 0) continue;
+      final text = raw.substring(matches.last.end).trim();
+      for (final m in matches) {
+        final line = LyricsLine.fromLrcLine('${m.group(0)}$text');
+        lines.add(
+          LyricsLine(
+            text: line.text.isEmpty ? '♪' : line.text,
+            startTimeMs: line.startTimeMs,
+          ),
+        );
+      }
+    }
+    lines.sort((a, b) => a.startTimeMs.compareTo(b.startTimeMs));
+    return lines;
+  }
+
+  List<LyricsLine> _plainLines(String text) => text
+      .split(RegExp(r'\r?\n'))
+      .where((line) => line.trim().isNotEmpty)
+      .map((line) => LyricsLine(text: line.trim(), startTimeMs: 0))
+      .toList();
+
+  // ---------------------------------------------------------------------------
+  // Musixmatch
+  // ---------------------------------------------------------------------------
+
+  Future<LyricsResult?> _fetchFromMusixmatch({
+    required String artist,
+    required String title,
+    String? album,
+    required bool synced,
+  }) async {
+    await _ensureValidToken();
+
+    final lyricsData = await _findLyrics(
+      artist: artist,
+      title: title,
+      album: album,
+    );
+    if (lyricsData == null) return null;
+
+    if (lyricsData['instrumental'] == true) {
+      return _instrumental(artist, title, album);
+    }
+
+    var lines = _parseLyrics(lyricsData, synced);
+    // Fall back to unsynced lyrics when there are no timestamps.
+    if (lines.isEmpty && synced) lines = _parseLyrics(lyricsData, false);
+    if (lines.isEmpty) {
+      _log("Failed to parse lyrics for '$title' by '$artist'");
+      return null;
+    }
+
+    return LyricsResult(
+      lines: lines,
+      isInstrumental: false,
+      artist: artist,
+      title: title,
+      album: album,
+    );
   }
 
   /// Ensures we have a valid authentication token

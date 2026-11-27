@@ -1,8 +1,8 @@
 /// Formats a duration (in seconds) into a time string.
-/// 
+///
 /// - Returns "HH:MM:SS" if the duration includes hours.
 /// - Returns "MM:SS" if hours are zero.
-/// 
+///
 /// Examples:
 /// ```dart
 /// formatTimeToClock(45);      // "00:45"

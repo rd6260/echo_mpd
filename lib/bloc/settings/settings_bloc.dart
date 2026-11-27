@@ -4,6 +4,7 @@ import 'package:dart_mpd/dart_mpd.dart';
 import 'package:echo_mpd/data/album_art_repository.dart';
 import 'package:echo_mpd/data/models.dart';
 import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/settings_repository.dart';
 import 'package:echo_mpd/service/lyrics_service.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -52,6 +53,14 @@ final class DatabaseUpdateRequested extends SettingsEvent {
   const DatabaseUpdateRequested();
 }
 
+final class LyricsSourceChanged extends SettingsEvent {
+  const LyricsSourceChanged(this.source);
+  final LyricsSource source;
+
+  @override
+  List<Object?> get props => [source];
+}
+
 final class CacheCleared extends SettingsEvent {
   const CacheCleared();
 }
@@ -71,6 +80,7 @@ class SettingsState extends Equatable {
     this.crossfade = 0,
     this.updatingDb = false,
     this.cacheBytes = 0,
+    this.lyricsSource = LyricsSource.defaultSource,
     this.message,
   });
 
@@ -83,6 +93,7 @@ class SettingsState extends Equatable {
   final int crossfade;
   final bool updatingDb;
   final int cacheBytes;
+  final LyricsSource lyricsSource;
   final UiMessage? message;
 
   SettingsState copyWith({
@@ -95,6 +106,7 @@ class SettingsState extends Equatable {
     int? crossfade,
     bool? updatingDb,
     int? cacheBytes,
+    LyricsSource? lyricsSource,
     UiMessage? message,
   }) {
     return SettingsState(
@@ -107,6 +119,7 @@ class SettingsState extends Equatable {
       crossfade: crossfade ?? this.crossfade,
       updatingDb: updatingDb ?? this.updatingDb,
       cacheBytes: cacheBytes ?? this.cacheBytes,
+      lyricsSource: lyricsSource ?? this.lyricsSource,
       message: message,
     );
   }
@@ -122,6 +135,7 @@ class SettingsState extends Equatable {
     crossfade,
     updatingDb,
     cacheBytes,
+    lyricsSource,
     message,
   ];
 }
@@ -136,9 +150,11 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     required MpdRepository mpd,
     required AlbumArtRepository albumArt,
     required LyricsService lyrics,
+    required SettingsRepository settings,
   }) : _mpd = mpd,
        _albumArt = albumArt,
        _lyrics = lyrics,
+       _settings = settings,
        super(const SettingsState()) {
     on<SettingsRequested>(_onRequested);
     on<OutputToggled>(_onOutputToggled);
@@ -146,6 +162,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     on<CrossfadeChanged>(_onCrossfadeChanged);
     on<DatabaseUpdateRequested>(_onDatabaseUpdate);
     on<CacheCleared>(_onCacheCleared);
+    on<LyricsSourceChanged>(_onLyricsSourceChanged);
 
     _sub = _mpd.changes.listen((changed) {
       if (changed.contains(MpdSubsystem.output) ||
@@ -161,6 +178,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
   final MpdRepository _mpd;
   final AlbumArtRepository _albumArt;
   final LyricsService _lyrics;
+  final SettingsRepository _settings;
   late final StreamSubscription<Set<MpdSubsystem>> _sub;
 
   Future<void> _onRequested(
@@ -175,6 +193,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     final stats = await _mpd.stats();
     final lyricsStats = await _lyrics.getCacheStats();
     final artBytes = await _albumArt.cacheSize();
+    final lyricsSource = await _settings.loadLyricsSource();
 
     emit(
       state.copyWith(
@@ -187,6 +206,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
         crossfade: status.crossfade ?? 0,
         updatingDb: status.updatingDb != null,
         cacheBytes: artBytes + ((lyricsStats['totalSize'] as int?) ?? 0),
+        lyricsSource: lyricsSource,
       ),
     );
   }
@@ -233,6 +253,14 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
   ) async {
     emit(state.copyWith(updatingDb: true));
     await _run(emit, _mpd.updateDatabase, success: 'Database update started');
+  }
+
+  Future<void> _onLyricsSourceChanged(
+    LyricsSourceChanged event,
+    Emitter<SettingsState> emit,
+  ) async {
+    emit(state.copyWith(lyricsSource: event.source));
+    await _settings.saveLyricsSource(event.source);
   }
 
   Future<void> _onCacheCleared(

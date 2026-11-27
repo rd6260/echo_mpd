@@ -25,7 +25,6 @@ class LastfmService {
     defaultValue: "6fd88ef256bfc274dfa0797dded2bcdb",
   );
 
-
   LastfmService();
 
   /// Get all available album art URLs for a given artist and album
