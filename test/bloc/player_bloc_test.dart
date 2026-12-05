@@ -1,24 +1,23 @@
-import 'package:dart_mpd/dart_mpd.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/bloc/player/player_bloc.dart';
 import 'package:echo_mpd/bloc/player/progress_cubit.dart';
-import 'package:echo_mpd/data/mpd_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
-import '../helpers/mock_mpd_repository.dart';
+import '../helpers/mock_backend.dart';
 
 void main() {
   setUpAll(() {
-    registerFallbackValue(MpdSingle.disabled);
+    registerFallbackValue(false);
     registerFallbackValue(Duration.zero);
   });
 
-  late MockMpdRepository mpd;
+  late MockBackend mpd;
   final now = DateTime(2026, 1, 1, 12);
 
   setUp(() {
-    mpd = MockMpdRepository();
+    mpd = MockBackend();
     when(() => mpd.setRepeat(any())).thenAnswer((_) async {});
     when(() => mpd.setSingle(any())).thenAnswer((_) async {});
     when(() => mpd.setRandom(any())).thenAnswer((_) async {});
@@ -26,17 +25,17 @@ void main() {
     when(() => mpd.togglePlayPause()).thenAnswer((_) async {});
   });
 
-  PlayerBloc build() => PlayerBloc(mpd: mpd, clock: () => now);
+  PlayerBloc build() => PlayerBloc(backend: mpd, clock: () => now);
 
   test('maps MPD status into state', () async {
     final bloc = build();
     mpd.statuses.add(
-      const MpdStatus(
-        state: MpdState.play,
-        elapsed: 12.5,
-        duration: 200,
+      const PlaybackStatus(
+        state: PlayState.play,
+        elapsed: Duration(milliseconds: 12500),
+        duration: Duration(seconds: 200),
         repeat: true,
-        single: MpdSingle.enabled,
+        single: true,
         random: true,
         volume: 42,
       ),
@@ -52,9 +51,9 @@ void main() {
     await bloc.close();
   });
 
-  test('volume -1 (no mixer) maps to null', () async {
+  test('no volume control maps to null', () async {
     final bloc = build();
-    mpd.statuses.add(const MpdStatus(volume: -1));
+    mpd.statuses.add(const PlaybackStatus());
     await Future<void>.delayed(Duration.zero);
     expect(bloc.state.volume, isNull);
     await bloc.close();
@@ -81,15 +80,13 @@ void main() {
       PlaybackRepeat.off,
     ]);
     verify(() => mpd.setRepeat(true)).called(1);
-    verify(() => mpd.setSingle(MpdSingle.enabled)).called(1);
+    verify(() => mpd.setSingle(true)).called(1);
     verify(() => mpd.setRepeat(false)).called(1);
     await bloc.close();
   });
 
   test('command errors surface as a UI message', () async {
-    when(
-      () => mpd.togglePlayPause(),
-    ).thenThrow(const MpdCommandException('boom'));
+    when(() => mpd.togglePlayPause()).thenThrow(const BackendException('boom'));
     final (bloc, states) = await settled();
     bloc.add(const PlayPauseToggled());
     await Future<void>.delayed(Duration.zero);
@@ -109,7 +106,7 @@ void main() {
 
   test('positionAt extrapolates while playing and clamps to duration', () {
     final state = PlayerState(
-      playback: MpdState.play,
+      playback: PlayState.play,
       elapsed: const Duration(seconds: 10),
       elapsedAt: now,
       duration: const Duration(seconds: 12),
@@ -124,7 +121,7 @@ void main() {
     );
     expect(
       state
-          .copyWith(playback: MpdState.pause)
+          .copyWith(playback: PlayState.pause)
           .positionAt(now.add(const Duration(seconds: 5))),
       const Duration(seconds: 10),
     );
@@ -133,19 +130,26 @@ void main() {
   test('ProgressCubit ticks only while playing', () {
     fakeAsync((async) {
       var clock = now;
-      final bloc = PlayerBloc(mpd: mpd, clock: () => clock);
+      final bloc = PlayerBloc(backend: mpd, clock: () => clock);
       final cubit = ProgressCubit(player: bloc, clock: () => clock);
       final emitted = <Duration>[];
       cubit.stream.listen(emitted.add);
 
-      mpd.statuses.add(const MpdStatus(state: MpdState.play, elapsed: 0));
+      mpd.statuses.add(
+        const PlaybackStatus(state: PlayState.play, elapsed: Duration.zero),
+      );
       async.flushMicrotasks();
       clock = now.add(const Duration(milliseconds: 600));
       async.elapse(const Duration(milliseconds: 600));
       expect(emitted.last, const Duration(milliseconds: 600));
 
       final count = emitted.length;
-      mpd.statuses.add(const MpdStatus(state: MpdState.pause, elapsed: 0.6));
+      mpd.statuses.add(
+        const PlaybackStatus(
+          state: PlayState.pause,
+          elapsed: Duration(milliseconds: 600),
+        ),
+      );
       async.flushMicrotasks();
       async.elapse(const Duration(seconds: 2));
       // Only the sync emission after pausing, no further ticks.

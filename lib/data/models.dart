@@ -1,5 +1,4 @@
-import 'package:dart_mpd/dart_mpd.dart';
-import 'package:echo_mpd/core/song_extensions.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:equatable/equatable.dart';
 
 /// An album derived from the songs in the MPD database.
@@ -10,10 +9,10 @@ class Album extends Equatable {
   final String artist;
 
   /// Songs sorted by disc and track number.
-  final List<MpdSong> songs;
+  final List<Track> songs;
 
   String get id => '$artist\u0000$name';
-  MpdSong get coverSong => songs.first;
+  Track get coverSong => songs.first;
 
   String? get year {
     for (final s in songs) {
@@ -46,7 +45,7 @@ class Artist extends Equatable {
   final List<Album> albums;
 
   int get songCount => albums.fold(0, (sum, a) => sum + a.songs.length);
-  List<MpdSong> get songs => [for (final a in albums) ...a.songs];
+  List<Track> get songs => [for (final a in albums) ...a.songs];
 
   @override
   List<Object?> get props => [name, albums.length, songCount];

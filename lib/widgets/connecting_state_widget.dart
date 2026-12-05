@@ -44,7 +44,7 @@ class ConnectingStateWidget extends StatelessWidget {
           ),
           const SizedBox(height: 32),
           const Text(
-            'Connecting to MPD Server...',
+            'Connecting to server...',
             style: TextStyle(
               color: Colors.white,
               fontSize: 20,

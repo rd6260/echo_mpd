@@ -1,6 +1,6 @@
 import 'package:bloc_concurrency/bloc_concurrency.dart';
-import 'package:dart_mpd/dart_mpd.dart';
-import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/backend/models.dart';
+import 'package:echo_mpd/data/backend/music_backend.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:stream_transform/stream_transform.dart';
@@ -40,7 +40,7 @@ class SearchState extends Equatable {
 
   final String query;
   final SearchStatus status;
-  final List<MpdSong> songs;
+  final List<Track> songs;
   final String? error;
 
   @override
@@ -59,9 +59,9 @@ EventTransformer<E> debounceRestartable<E>(Duration duration) {
 /// Server side song search (all tags, case-insensitive), debounced.
 class SearchBloc extends Bloc<SearchEvent, SearchState> {
   SearchBloc({
-    required MpdRepository mpd,
+    required MusicBackend backend,
     Duration debounce = const Duration(milliseconds: 300),
-  }) : _mpd = mpd,
+  }) : _backend = backend,
        super(const SearchState()) {
     on<SearchQueryChanged>(
       _onQueryChanged,
@@ -69,7 +69,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     );
   }
 
-  final MpdRepository _mpd;
+  final MusicBackend _backend;
 
   Future<void> _onQueryChanged(
     SearchQueryChanged event,
@@ -88,11 +88,11 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
       ),
     );
     try {
-      final songs = await _mpd.search(query);
+      final songs = await _backend.search(query);
       emit(
         SearchState(query: query, status: SearchStatus.success, songs: songs),
       );
-    } on MpdCommandException catch (e) {
+    } on BackendException catch (e) {
       emit(
         SearchState(
           query: query,

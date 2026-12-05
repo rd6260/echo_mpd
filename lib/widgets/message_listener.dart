@@ -1,4 +1,6 @@
+import 'package:echo_mpd/bloc/downloads/downloads_cubit.dart';
 import 'package:echo_mpd/bloc/favorites/favorites_bloc.dart';
+import 'package:echo_mpd/bloc/playback_target/playback_target_cubit.dart';
 import 'package:echo_mpd/bloc/player/player_bloc.dart';
 import 'package:echo_mpd/bloc/playlists/playlists_bloc.dart';
 import 'package:echo_mpd/bloc/queue/queue_bloc.dart';
@@ -50,6 +52,14 @@ class MessageListener extends StatelessWidget {
           listener: (_, s) => _show(s.message),
         ),
         BlocListener<PlaylistsBloc, PlaylistsState>(
+          listenWhen: (a, b) => b.message != null && a.message != b.message,
+          listener: (_, s) => _show(s.message),
+        ),
+        BlocListener<DownloadsCubit, DownloadsState>(
+          listenWhen: (a, b) => b.message != null && a.message != b.message,
+          listener: (_, s) => _show(s.message),
+        ),
+        BlocListener<PlaybackTargetCubit, PlaybackTargetState>(
           listenWhen: (a, b) => b.message != null && a.message != b.message,
           listener: (_, s) => _show(s.message),
         ),

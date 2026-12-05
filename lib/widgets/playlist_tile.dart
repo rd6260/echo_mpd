@@ -1,6 +1,6 @@
-import 'package:dart_mpd/dart_mpd.dart';
+import 'package:echo_mpd/data/backend/models.dart';
+import 'package:echo_mpd/bloc/downloads/downloads_cubit.dart';
 import 'package:echo_mpd/bloc/player/player_bloc.dart';
-import 'package:echo_mpd/core/song_extensions.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/utils/time_format_utils.dart';
 import 'package:echo_mpd/widgets/album_art.dart';
@@ -30,7 +30,7 @@ class PlaylistTile extends StatelessWidget {
     this.trailing,
   });
 
-  final MpdSong song;
+  final Track song;
   final VoidCallback onTap;
   final CurrentSongMatch match;
   final List<SongAction> extraActions;
@@ -41,7 +41,7 @@ class PlaylistTile extends StatelessWidget {
   /// Extra widget after the "more" button (e.g. a drag handle).
   final Widget? trailing;
 
-  bool _isCurrent(MpdSong? current) {
+  bool _isCurrent(Track? current) {
     if (current == null) return false;
     return switch (match) {
       CurrentSongMatch.file => current.file == song.file,
@@ -99,16 +99,23 @@ class PlaylistTile extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          Text(
-                            song.displayArtist,
-                            style: TextStyle(
-                              color: isPlaying
-                                  ? primary.withValues(alpha: 0.9)
-                                  : Colors.white70,
-                              fontSize: 12,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          Row(
+                            children: [
+                              _DownloadedMark(song: song),
+                              Expanded(
+                                child: Text(
+                                  song.displayArtist,
+                                  style: TextStyle(
+                                    color: isPlaying
+                                        ? primary.withValues(alpha: 0.9)
+                                        : Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -195,6 +202,24 @@ class PlaylistTile extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// A small icon for songs available offline.
+class _DownloadedMark extends StatelessWidget {
+  const _DownloadedMark({required this.song});
+  final Track song;
+
+  @override
+  Widget build(BuildContext context) {
+    final downloaded = context.select<DownloadsCubit, bool>(
+      (c) => c.state.isDownloaded(song),
+    );
+    if (!downloaded) return const SizedBox.shrink();
+    return const Padding(
+      padding: EdgeInsets.only(right: 4),
+      child: Icon(Icons.download_done, size: 12, color: AppColors.primary),
     );
   }
 }

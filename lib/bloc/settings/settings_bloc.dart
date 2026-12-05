@@ -1,9 +1,10 @@
 import 'dart:async';
 
-import 'package:dart_mpd/dart_mpd.dart';
 import 'package:echo_mpd/data/album_art_repository.dart';
+import 'package:echo_mpd/data/backend/backend_router.dart';
+import 'package:echo_mpd/data/backend/echo_backend.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/data/models.dart';
-import 'package:echo_mpd/data/mpd_repository.dart';
 import 'package:echo_mpd/data/settings_repository.dart';
 import 'package:echo_mpd/service/lyrics_service.dart';
 import 'package:equatable/equatable.dart';
@@ -50,7 +51,18 @@ final class CrossfadeChanged extends SettingsEvent {
 }
 
 final class DatabaseUpdateRequested extends SettingsEvent {
-  const DatabaseUpdateRequested();
+  const DatabaseUpdateRequested({this.full = false});
+
+  /// Re-read every file (Echo), not only changed ones.
+  final bool full;
+
+  @override
+  List<Object?> get props => [full];
+}
+
+/// Pull library changes now and report stored plays.
+final class SyncRequested extends SettingsEvent {
+  const SyncRequested();
 }
 
 final class LyricsSourceChanged extends SettingsEvent {
@@ -81,32 +93,57 @@ class SettingsState extends Equatable {
     this.updatingDb = false,
     this.cacheBytes = 0,
     this.lyricsSource = LyricsSource.defaultSource,
+    this.kind = BackendKind.mpd,
+    this.capabilities = const BackendCapabilities(),
+    this.offline = false,
+    this.pendingScrobbles = 0,
+    this.lastfm,
+    this.lastSync,
+    this.syncing = false,
     this.message,
   });
 
   final String? host;
   final int? port;
   final String? protocolVersion;
-  final MpdStats? stats;
-  final List<MpdOutput> outputs;
+  final ServerStats? stats;
+  final List<OutputInfo> outputs;
   final bool consume;
   final int crossfade;
   final bool updatingDb;
   final int cacheBytes;
   final LyricsSource lyricsSource;
+  final BackendKind kind;
+  final BackendCapabilities capabilities;
+  final bool offline;
+
+  /// Plays made on the phone that the server hasn't received yet.
+  final int pendingScrobbles;
+
+  /// Echo: the daemon's Last.fm status (`enabled`, `user`, `pending`, ...).
+  final Map<String, dynamic>? lastfm;
+  final DateTime? lastSync;
+  final bool syncing;
   final UiMessage? message;
 
   SettingsState copyWith({
     String? host,
     int? port,
     String? protocolVersion,
-    MpdStats? stats,
-    List<MpdOutput>? outputs,
+    ServerStats? stats,
+    List<OutputInfo>? outputs,
     bool? consume,
     int? crossfade,
     bool? updatingDb,
     int? cacheBytes,
     LyricsSource? lyricsSource,
+    BackendKind? kind,
+    BackendCapabilities? capabilities,
+    bool? offline,
+    int? pendingScrobbles,
+    Map<String, dynamic>? lastfm,
+    DateTime? lastSync,
+    bool? syncing,
     UiMessage? message,
   }) {
     return SettingsState(
@@ -120,6 +157,13 @@ class SettingsState extends Equatable {
       updatingDb: updatingDb ?? this.updatingDb,
       cacheBytes: cacheBytes ?? this.cacheBytes,
       lyricsSource: lyricsSource ?? this.lyricsSource,
+      kind: kind ?? this.kind,
+      capabilities: capabilities ?? this.capabilities,
+      offline: offline ?? this.offline,
+      pendingScrobbles: pendingScrobbles ?? this.pendingScrobbles,
+      lastfm: lastfm ?? this.lastfm,
+      lastSync: lastSync ?? this.lastSync,
+      syncing: syncing ?? this.syncing,
       message: message,
     );
   }
@@ -136,6 +180,12 @@ class SettingsState extends Equatable {
     updatingDb,
     cacheBytes,
     lyricsSource,
+    kind,
+    offline,
+    pendingScrobbles,
+    lastfm,
+    lastSync,
+    syncing,
     message,
   ];
 }
@@ -147,11 +197,11 @@ class SettingsState extends Equatable {
 /// Server information, playback options, audio outputs and local caches.
 class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
   SettingsBloc({
-    required MpdRepository mpd,
+    required BackendRouter backend,
     required AlbumArtRepository albumArt,
     required LyricsService lyrics,
     required SettingsRepository settings,
-  }) : _mpd = mpd,
+  }) : _backend = backend,
        _albumArt = albumArt,
        _lyrics = lyrics,
        _settings = settings,
@@ -163,52 +213,95 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     on<DatabaseUpdateRequested>(_onDatabaseUpdate);
     on<CacheCleared>(_onCacheCleared);
     on<LyricsSourceChanged>(_onLyricsSourceChanged);
+    on<SyncRequested>(_onSyncRequested);
 
-    _sub = _mpd.changes.listen((changed) {
-      if (changed.contains(MpdSubsystem.output) ||
-          changed.contains(MpdSubsystem.options) ||
-          changed.contains(MpdSubsystem.update) ||
-          changed.contains(MpdSubsystem.database)) {
+    _sub = _backend.changes.listen((changed) {
+      if (changed.contains(BackendChange.outputs) ||
+          changed.contains(BackendChange.options) ||
+          changed.contains(BackendChange.update) ||
+          changed.contains(BackendChange.database)) {
         add(const SettingsRequested());
       }
     });
+    // Going offline and back changes what can be done from here.
+    _connSub = _backend.connectionStatusStream.listen(
+      (_) => add(const SettingsRequested()),
+    );
     add(const SettingsRequested());
   }
 
-  final MpdRepository _mpd;
+  final BackendRouter _backend;
   final AlbumArtRepository _albumArt;
   final LyricsService _lyrics;
   final SettingsRepository _settings;
-  late final StreamSubscription<Set<MpdSubsystem>> _sub;
+  late final StreamSubscription<Set<BackendChange>> _sub;
+  late final StreamSubscription<BackendConnectionStatus> _connSub;
 
   Future<void> _onRequested(
     SettingsRequested event,
     Emitter<SettingsState> emit,
   ) async {
-    final status = _mpd.status;
-    List<MpdOutput> outputs = state.outputs;
+    // Options like consume/crossfade belong to the server, not the phone.
+    final status = _backend.provider.status;
+    var outputs = state.outputs;
+    ServerStats? stats;
     try {
-      outputs = await _mpd.outputs();
-    } on MpdCommandException catch (_) {}
-    final stats = await _mpd.stats();
+      outputs = await _backend.outputs();
+      stats = await _backend.stats();
+    } on BackendException catch (_) {}
+    final echo = _backend.provider;
+    Map<String, dynamic>? lastfm;
+    DateTime? lastSync;
+    if (echo is EchoBackend) {
+      lastfm = await echo.lastfmStatus();
+      final t = await _backend.store?.lastSyncTime() ?? 0;
+      if (t > 0) lastSync = DateTime.fromMillisecondsSinceEpoch(t * 1000);
+    }
     final lyricsStats = await _lyrics.getCacheStats();
     final artBytes = await _albumArt.cacheSize();
     final lyricsSource = await _settings.loadLyricsSource();
 
     emit(
       state.copyWith(
-        host: _mpd.host,
-        port: _mpd.port,
-        protocolVersion: _mpd.protocolVersion,
+        host: _backend.host,
+        port: _backend.port,
+        protocolVersion: _backend.serverVersion,
         stats: stats,
         outputs: outputs,
-        consume: status.consume ?? false,
-        crossfade: status.crossfade ?? 0,
-        updatingDb: status.updatingDb != null,
+        consume: status.consume,
+        crossfade: status.crossfade,
+        updatingDb: status.updating,
         cacheBytes: artBytes + ((lyricsStats['totalSize'] as int?) ?? 0),
         lyricsSource: lyricsSource,
+        kind: _backend.kind,
+        capabilities: _backend.capabilities,
+        offline: _backend.isOffline,
+        pendingScrobbles: await _backend.pendingScrobbleCount(),
+        lastfm: lastfm,
+        lastSync: lastSync,
       ),
     );
+  }
+
+  Future<void> _onSyncRequested(
+    SyncRequested event,
+    Emitter<SettingsState> emit,
+  ) async {
+    final echo = _backend.provider;
+    emit(state.copyWith(syncing: true));
+    try {
+      if (echo is EchoBackend) await echo.sync();
+      await _backend.flushScrobbles();
+      emit(state.copyWith(syncing: false, message: UiMessage('Synced')));
+    } on BackendException catch (e) {
+      emit(
+        state.copyWith(
+          syncing: false,
+          message: UiMessage(e.message, isError: true),
+        ),
+      );
+    }
+    add(const SettingsRequested());
   }
 
   Future<void> _onOutputToggled(
@@ -219,15 +312,20 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
       state.copyWith(
         outputs: [
           for (final o in state.outputs)
-            o.outputId == event.outputId
-                ? o.copyWith(outputenabled: event.enabled)
+            o.id == event.outputId
+                ? OutputInfo(
+                    id: o.id,
+                    name: o.name,
+                    enabled: event.enabled,
+                    plugin: o.plugin,
+                  )
                 : o,
         ],
       ),
     );
     await _run(
       emit,
-      () => _mpd.setOutputEnabled(event.outputId, event.enabled),
+      () => _backend.setOutputEnabled(event.outputId, event.enabled),
     );
   }
 
@@ -236,7 +334,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     Emitter<SettingsState> emit,
   ) async {
     emit(state.copyWith(consume: event.enabled));
-    await _run(emit, () => _mpd.setConsume(event.enabled));
+    await _run(emit, () => _backend.setConsume(event.enabled));
   }
 
   Future<void> _onCrossfadeChanged(
@@ -244,7 +342,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     Emitter<SettingsState> emit,
   ) async {
     emit(state.copyWith(crossfade: event.seconds));
-    await _run(emit, () => _mpd.setCrossfade(event.seconds));
+    await _run(emit, () => _backend.setCrossfade(event.seconds));
   }
 
   Future<void> _onDatabaseUpdate(
@@ -252,7 +350,11 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     Emitter<SettingsState> emit,
   ) async {
     emit(state.copyWith(updatingDb: true));
-    await _run(emit, _mpd.updateDatabase, success: 'Database update started');
+    await _run(
+      emit,
+      () => _backend.updateDatabase(full: event.full),
+      success: event.full ? 'Full rescan started' : 'Database update started',
+    );
   }
 
   Future<void> _onLyricsSourceChanged(
@@ -280,7 +382,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
     try {
       await action();
       if (success != null) emit(state.copyWith(message: UiMessage(success)));
-    } on MpdCommandException catch (e) {
+    } on BackendException catch (e) {
       emit(state.copyWith(message: UiMessage(e.message, isError: true)));
     }
   }
@@ -288,6 +390,7 @@ class SettingsBloc extends Bloc<SettingsEvent, SettingsState> {
   @override
   Future<void> close() {
     _sub.cancel();
+    _connSub.cancel();
     return super.close();
   }
 }

@@ -1,3 +1,4 @@
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/widgets/connection_form.dart';
 import 'package:echo_mpd/widgets/dialog_buttons.dart';
 import 'package:echo_mpd/widgets/dialog_header.dart';
@@ -5,8 +6,11 @@ import 'package:flutter/material.dart';
 
 class ConnectionDialog extends StatelessWidget {
   final GlobalKey<FormState> formKey;
+  final ValueNotifier<BackendKind> kind;
   final TextEditingController ipController;
   final TextEditingController portController;
+  final TextEditingController tokenController;
+  final TextEditingController httpController;
   final bool isConnecting;
   final VoidCallback onConnect;
   final VoidCallback onCancel;
@@ -14,8 +18,11 @@ class ConnectionDialog extends StatelessWidget {
   const ConnectionDialog({
     super.key,
     required this.formKey,
+    required this.kind,
     required this.ipController,
     required this.portController,
+    required this.tokenController,
+    required this.httpController,
     required this.isConnecting,
     required this.onConnect,
     required this.onCancel,
@@ -39,23 +46,28 @@ class ConnectionDialog extends StatelessWidget {
             ),
           ],
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const DialogHeader(),
-            const SizedBox(height: 24),
-            ConnectionForm(
-              formKey: formKey,
-              ipController: ipController,
-              portController: portController,
-            ),
-            const SizedBox(height: 24),
-            DialogButtons(
-              isConnecting: isConnecting,
-              onConnect: onConnect,
-              onCancel: onCancel,
-            ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const DialogHeader(),
+              const SizedBox(height: 24),
+              ConnectionForm(
+                formKey: formKey,
+                kind: kind,
+                ipController: ipController,
+                portController: portController,
+                tokenController: tokenController,
+                httpController: httpController,
+              ),
+              const SizedBox(height: 24),
+              DialogButtons(
+                isConnecting: isConnecting,
+                onConnect: onConnect,
+                onCancel: onCancel,
+              ),
+            ],
+          ),
         ),
       ),
     );

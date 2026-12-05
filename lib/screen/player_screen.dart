@@ -2,7 +2,6 @@ import 'package:echo_mpd/bloc/favorites/favorites_bloc.dart';
 import 'package:echo_mpd/bloc/navigation/tab_cubit.dart';
 import 'package:echo_mpd/bloc/player/player_bloc.dart';
 import 'package:echo_mpd/core/navigation.dart';
-import 'package:echo_mpd/core/song_extensions.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/screen/lyrics_screen.dart';
 import 'package:echo_mpd/widgets/album_art.dart';
@@ -153,7 +152,7 @@ class PlayerScreen extends StatelessWidget {
                                         current,
                                       ),
                                 child: Text(
-                                  current?.album?.firstOrNull ?? '',
+                                  current?.album ?? '',
                                   overflow: TextOverflow.fade,
                                   softWrap: false,
                                   maxLines: 1,

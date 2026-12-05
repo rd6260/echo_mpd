@@ -1,7 +1,6 @@
-import 'package:dart_mpd/dart_mpd.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/bloc/player/player_bloc.dart';
 import 'package:echo_mpd/bloc/queue/queue_bloc.dart';
-import 'package:echo_mpd/core/song_extensions.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/utils/time_format_utils.dart';
 import 'package:echo_mpd/widgets/dialogs.dart';
@@ -44,7 +43,7 @@ class _QueueScreenState extends State<QueueScreen>
     super.dispose();
   }
 
-  void _scrollToCurrent(List<MpdSong> queue) {
+  void _scrollToCurrent(List<Track> queue) {
     final current = context.read<PlayerBloc>().state.song;
     final index = queue.indexWhere((s) => s.id == current?.id);
     if (index == -1 || !_scrollController.hasClients) return;
@@ -89,7 +88,7 @@ class _QueueScreenState extends State<QueueScreen>
     );
   }
 
-  Widget _buildQueue(List<MpdSong> queue) {
+  Widget _buildQueue(List<Track> queue) {
     final total = queue.fold<int>(0, (t, s) => t + s.length.inSeconds);
     return Stack(
       children: [
@@ -160,7 +159,7 @@ class _QueueScreenState extends State<QueueScreen>
     );
   }
 
-  Widget _buildTile(List<MpdSong> queue, int index) {
+  Widget _buildTile(List<Track> queue, int index) {
     final song = queue[index];
     final bloc = context.read<QueueBloc>();
     return ReorderableDelayedDragStartListener(

@@ -15,7 +15,7 @@ class LibraryState extends Equatable {
   final LibraryStatus status;
 
   /// All songs, sorted by title.
-  final List<MpdSong> songs;
+  final List<Track> songs;
 
   /// Albums sorted by name.
   final List<Album> albums;
@@ -28,7 +28,7 @@ class LibraryState extends Equatable {
 
   Album? albumById(String id) => albums.where((a) => a.id == id).firstOrNull;
 
-  Album? albumForSong(MpdSong song) =>
+  Album? albumForSong(Track song) =>
       albumById('${song.displayAlbumArtist}\u0000${song.displayAlbum}');
 
   Artist? artistByName(String name) =>

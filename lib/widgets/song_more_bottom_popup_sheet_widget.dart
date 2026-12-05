@@ -1,8 +1,8 @@
-import 'package:dart_mpd/dart_mpd.dart';
+import 'package:echo_mpd/bloc/downloads/downloads_cubit.dart';
 import 'package:echo_mpd/bloc/favorites/favorites_bloc.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/bloc/queue/queue_bloc.dart';
 import 'package:echo_mpd/core/navigation.dart';
-import 'package:echo_mpd/core/song_extensions.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/utils/time_format_utils.dart';
 import 'package:echo_mpd/widgets/album_art.dart';
@@ -30,10 +30,12 @@ class SongAction {
 /// they can safely navigate or show dialogs.
 Future<void> showSongActions(
   BuildContext context,
-  MpdSong song, {
+  Track song, {
   List<SongAction> extraActions = const [],
 }) async {
   final queue = context.read<QueueBloc>();
+  final downloads = context.read<DownloadsCubit>();
+  final downloaded = downloads.state.isDownloaded(song);
   final actions = <SongAction>[
     SongAction(
       icon: Icons.play_circle_outline,
@@ -51,6 +53,18 @@ Future<void> showSongActions(
       onTap: () => showAddToPlaylistSheet(context, [song]),
     ),
     ...extraActions,
+    if (downloaded)
+      SongAction(
+        icon: Icons.download_done,
+        label: 'Remove Download',
+        onTap: () => downloads.remove([song]),
+      )
+    else if (downloads.canDownload && !downloads.state.isPending(song))
+      SongAction(
+        icon: Icons.download_outlined,
+        label: 'Download',
+        onTap: () => downloads.download([song]),
+      ),
     SongAction(
       icon: Icons.person_outline,
       label: 'Artist',
@@ -79,7 +93,7 @@ class SongMoreBottomPopupSheetWidget extends StatelessWidget {
     required this.actions,
   });
 
-  final MpdSong song;
+  final Track song;
   final List<SongAction> actions;
 
   String _formatDate(DateTime? date) {
@@ -212,7 +226,10 @@ class SongMoreBottomPopupSheetWidget extends StatelessWidget {
                     Text(
                       [
                         secondsToTimeString(song.length.inSeconds),
-                        if (song.format != null) song.format!,
+                        ?song.codec?.toUpperCase(),
+                        if (song.bitrate != null) '${song.bitrate} kbps',
+                        if (song.sampleRate != null)
+                          '${(song.sampleRate! / 1000).toStringAsFixed(1)} kHz',
                       ].join('  •  '),
                       style: const TextStyle(
                         color: Color(0xFF888888),
@@ -244,9 +261,16 @@ class SongMoreBottomPopupSheetWidget extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _InfoItem('GENRE', song.genre?.join(', ') ?? 'N/A'),
+                    _InfoItem('GENRE', song.genre ?? 'N/A'),
                     const SizedBox(height: 12),
-                    _InfoItem('TRACK', song.track?.join(' | ') ?? 'N/A'),
+                    _InfoItem(
+                      'TRACK',
+                      song.trackNumber == 0
+                          ? 'N/A'
+                          : song.discNumber > 0
+                          ? '${song.discNumber}-${song.trackNumber}'
+                          : '${song.trackNumber}',
+                    ),
                   ],
                 ),
               ),
@@ -254,9 +278,9 @@ class SongMoreBottomPopupSheetWidget extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _InfoItem('DATE', song.date?.join(' | ') ?? 'N/A'),
+                    _InfoItem('DATE', song.date ?? 'N/A'),
                     const SizedBox(height: 12),
-                    _InfoItem('LAST MODIFIED', _formatDate(song.lastModified)),
+                    _InfoItem('ADDED', _formatDate(song.added)),
                   ],
                 ),
               ),

@@ -1,12 +1,15 @@
 import 'package:echo_mpd/bloc/connection/connection_bloc.dart';
+import 'package:echo_mpd/bloc/downloads/downloads_cubit.dart';
 import 'package:echo_mpd/bloc/settings/settings_bloc.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/data/album_art_repository.dart';
-import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/backend/backend_router.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/data/settings_repository.dart';
 import 'package:echo_mpd/service/lyrics_service.dart';
 import 'package:echo_mpd/utils/time_format_utils.dart';
 import 'package:echo_mpd/widgets/dialogs.dart';
+import 'package:echo_mpd/widgets/playback_target_toggle.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -17,7 +20,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (context) => SettingsBloc(
-        mpd: context.read<MpdRepository>(),
+        backend: context.read<BackendRouter>(),
         albumArt: context.read<AlbumArtRepository>(),
         lyrics: context.read<LyricsService>(),
         settings: context.read<SettingsRepository>(),
@@ -30,11 +33,7 @@ class SettingsScreen extends StatelessWidget {
 class _SettingsView extends StatelessWidget {
   const _SettingsView();
 
-  String _formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
+  String _formatTime(DateTime t) => t.toLocal().toString().substring(0, 16);
 
   String _formatDuration(Duration? d) {
     if (d == null) return '—';
@@ -64,15 +63,23 @@ class _SettingsView extends StatelessWidget {
             return ListView(
               padding: const EdgeInsets.only(bottom: 32),
               children: [
+                const _Section('PLAY ON'),
+                const PlaybackTargetToggle(),
                 const _Section('SERVER'),
                 _Tile(
                   icon: Icons.dns_outlined,
                   title: state.host == null
                       ? 'Not connected'
                       : '${state.host}:${state.port}',
-                  subtitle: state.protocolVersion == null
-                      ? null
-                      : 'MPD protocol ${state.protocolVersion}',
+                  subtitle: [
+                    if (state.offline) 'Offline',
+                    if (state.protocolVersion != null)
+                      state.kind == BackendKind.mpd
+                          ? 'MPD protocol ${state.protocolVersion}'
+                          : state.protocolVersion!
+                    else
+                      state.kind.label,
+                  ].join(' • '),
                 ),
                 _Tile(
                   icon: Icons.swap_horiz,
@@ -116,24 +123,28 @@ class _SettingsView extends StatelessWidget {
                   value: state.consume,
                   onChanged: (v) => bloc.add(ConsumeToggled(v)),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.blur_linear, color: Colors.white70),
-                  title: const Text(
-                    'Crossfade',
-                    style: TextStyle(color: Colors.white),
+                if (state.capabilities.crossfade)
+                  ListTile(
+                    leading: const Icon(
+                      Icons.blur_linear,
+                      color: Colors.white70,
+                    ),
+                    title: const Text(
+                      'Crossfade',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    subtitle: Slider(
+                      value: state.crossfade.clamp(0, 15).toDouble(),
+                      max: 15,
+                      divisions: 15,
+                      label: '${state.crossfade}s',
+                      onChanged: (v) => bloc.add(CrossfadeChanged(v.round())),
+                    ),
+                    trailing: Text(
+                      '${state.crossfade}s',
+                      style: const TextStyle(color: Colors.white70),
+                    ),
                   ),
-                  subtitle: Slider(
-                    value: state.crossfade.clamp(0, 15).toDouble(),
-                    max: 15,
-                    divisions: 15,
-                    label: '${state.crossfade}s',
-                    onChanged: (v) => bloc.add(CrossfadeChanged(v.round())),
-                  ),
-                  trailing: Text(
-                    '${state.crossfade}s',
-                    style: const TextStyle(color: Colors.white70),
-                  ),
-                ),
                 if (state.outputs.isNotEmpty) ...[
                   const _Section('AUDIO OUTPUTS'),
                   for (final output in state.outputs)
@@ -143,7 +154,7 @@ class _SettingsView extends StatelessWidget {
                         color: Colors.white70,
                       ),
                       title: Text(
-                        output.outputname ?? 'Output ${output.outputId}',
+                        output.name,
                         style: const TextStyle(color: Colors.white),
                       ),
                       subtitle: output.plugin == null
@@ -155,10 +166,8 @@ class _SettingsView extends StatelessWidget {
                                 fontSize: 12,
                               ),
                             ),
-                      value: output.outputenabled ?? false,
-                      onChanged: output.outputId == null
-                          ? null
-                          : (v) => bloc.add(OutputToggled(output.outputId!, v)),
+                      value: output.enabled,
+                      onChanged: (v) => bloc.add(OutputToggled(output.id, v)),
                     ),
                 ],
                 const _Section('LIBRARY'),
@@ -169,8 +178,8 @@ class _SettingsView extends StatelessWidget {
                         '${stats.songs ?? 0} songs • ${stats.albums ?? 0} albums'
                         ' • ${stats.artists ?? 0} artists',
                     subtitle:
-                        'Total playtime ${_formatDuration(stats.dbPlaytime)}'
-                        '${stats.dbUpdate == null ? '' : ' • updated ${stats.dbUpdate!.toLocal().toString().substring(0, 16)}'}',
+                        'Total playtime ${_formatDuration(stats.playtime)}'
+                        '${stats.lastUpdate == null ? '' : ' • updated ${_formatTime(stats.lastUpdate!)}'}',
                   ),
                 _Tile(
                   icon: Icons.sync,
@@ -185,65 +194,246 @@ class _SettingsView extends StatelessWidget {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : null,
-                  onTap: state.updatingDb
+                  onTap: state.updatingDb || state.offline
                       ? null
                       : () => bloc.add(const DatabaseUpdateRequested()),
                 ),
+                if (state.capabilities.fullRescan)
+                  _Tile(
+                    icon: Icons.restart_alt,
+                    title: 'Full rescan',
+                    subtitle:
+                        'Re-read every file: tags, covers, lyrics and links',
+                    onTap: state.updatingDb || state.offline
+                        ? null
+                        : () async {
+                            final ok = await showConfirmDialog(
+                              context,
+                              title: 'Full rescan',
+                              message:
+                                  'Re-read every file in the library? This can take a while for large libraries.',
+                              confirmLabel: 'Rescan',
+                            );
+                            if (ok) {
+                              bloc.add(
+                                const DatabaseUpdateRequested(full: true),
+                              );
+                            }
+                          },
+                  ),
+                if (state.kind == BackendKind.echo)
+                  _Tile(
+                    icon: Icons.cloud_sync_outlined,
+                    title: state.syncing ? 'Syncing…' : 'Sync now',
+                    subtitle: state.lastSync == null
+                        ? 'Keep an offline copy of the library'
+                        : 'Offline copy updated ${_formatTime(state.lastSync!)}',
+                    trailing: state.syncing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : null,
+                    onTap: state.syncing || state.offline
+                        ? null
+                        : () => bloc.add(const SyncRequested()),
+                  ),
+                if (state.capabilities.scrobbleSync) ...[
+                  const _Section('SCROBBLING'),
+                  _Tile(
+                    icon: Icons.history,
+                    title: state.pendingScrobbles == 0
+                        ? 'All plays reported'
+                        : '${state.pendingScrobbles} play${state.pendingScrobbles == 1 ? '' : 's'} waiting',
+                    subtitle:
+                        'Songs played on this phone are sent to the server '
+                        'when it is reachable',
+                  ),
+                  if (state.lastfm != null) _LastfmTile(state.lastfm!),
+                ],
                 const _Section('LYRICS'),
-                ListTile(
-                  leading: const Icon(
-                    Icons.lyrics_outlined,
-                    color: Colors.white70,
+                if (state.kind == BackendKind.echo)
+                  const ListTile(
+                    leading: Icon(Icons.lyrics_outlined, color: Colors.white70),
+                    title: Text(
+                      'Lyrics provider',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    subtitle: Text(
+                      'The Echo server first (lyrics in your files, then '
+                      'LRCLIB), LRCLIB directly when it is offline',
+                      style: TextStyle(color: Colors.white54, fontSize: 12),
+                    ),
+                    trailing: Text(
+                      'Echo',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  )
+                else
+                  ListTile(
+                    leading: const Icon(
+                      Icons.lyrics_outlined,
+                      color: Colors.white70,
+                    ),
+                    title: const Text(
+                      'Lyrics provider',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    subtitle: Text(
+                      state.lyricsSource == LyricsSource.lrclib
+                          ? 'Free, open lyrics database'
+                          : 'Unofficial Musixmatch API',
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: DropdownButton<LyricsSource>(
+                      value: state.lyricsSource,
+                      dropdownColor: AppColors.surfaceHigh,
+                      underline: const SizedBox.shrink(),
+                      style: const TextStyle(color: Colors.white),
+                      items: [
+                        for (final source in LyricsSource.values)
+                          DropdownMenuItem(
+                            value: source,
+                            child: Text(source.label),
+                          ),
+                      ],
+                      onChanged: (source) {
+                        if (source != null) {
+                          bloc.add(LyricsSourceChanged(source));
+                        }
+                      },
+                    ),
                   ),
-                  title: const Text(
-                    'Lyrics provider',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                  subtitle: Text(
-                    state.lyricsSource == LyricsSource.lrclib
-                        ? 'Free, open lyrics database'
-                        : 'Unofficial Musixmatch API',
-                    style: const TextStyle(color: Colors.white54, fontSize: 12),
-                  ),
-                  trailing: DropdownButton<LyricsSource>(
-                    value: state.lyricsSource,
-                    dropdownColor: AppColors.surfaceHigh,
-                    underline: const SizedBox.shrink(),
-                    style: const TextStyle(color: Colors.white),
-                    items: [
-                      for (final source in LyricsSource.values)
-                        DropdownMenuItem(
-                          value: source,
-                          child: Text(source.label),
-                        ),
-                    ],
-                    onChanged: (source) {
-                      if (source != null) {
-                        bloc.add(LyricsSourceChanged(source));
-                      }
-                    },
-                  ),
-                ),
                 const _Section('STORAGE'),
+                const _DownloadsTile(),
                 _Tile(
                   icon: Icons.cleaning_services_outlined,
                   title: 'Clear cache',
                   subtitle:
-                      'Album art and lyrics • ${_formatBytes(state.cacheBytes)}',
+                      'Album art and lyrics • ${formatBytes(state.cacheBytes)}',
                   onTap: () => bloc.add(const CacheCleared()),
                 ),
                 const _Section('ABOUT'),
                 const _Tile(
                   icon: Icons.info_outline,
-                  title: 'Echo MPD',
+                  title: 'Echo',
                   subtitle:
-                      'A modern MPD client. Album art from Last.fm, lyrics from LRCLIB or Musixmatch.',
+                      'A client for MPD and the Echo Music Daemon. Album art from the server or Last.fm, lyrics from the server, LRCLIB or Musixmatch.',
                 ),
               ],
             );
           },
         ),
       ),
+    );
+  }
+}
+
+String formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  if (bytes < 1024 * 1024 * 1024) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+}
+
+class _LastfmTile extends StatelessWidget {
+  const _LastfmTile(this.lastfm);
+  final Map<String, dynamic> lastfm;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = lastfm['enabled'] == true;
+    final error = lastfm['error'] as String?;
+    final pending = (lastfm['pending'] as num?)?.toInt() ?? 0;
+    final failed = (lastfm['failed'] as num?)?.toInt() ?? 0;
+    final String subtitle;
+    if (!enabled) {
+      subtitle = 'Not configured on the server';
+    } else if (error != null) {
+      subtitle = error;
+    } else {
+      subtitle = [
+        if (lastfm['username'] != null) 'as ${lastfm['username']}',
+        if (pending > 0) '$pending queued',
+        if (failed > 0) '$failed failed',
+        if (pending == 0 && failed == 0) 'up to date',
+      ].join(' • ');
+    }
+    return ListTile(
+      leading: const Icon(Icons.podcasts, color: Colors.white70),
+      title: const Text(
+        'Last.fm (server)',
+        style: TextStyle(color: Colors.white),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: TextStyle(
+          color: error != null ? AppColors.primary : Colors.white54,
+          fontSize: 12,
+        ),
+      ),
+    );
+  }
+}
+
+class _DownloadsTile extends StatelessWidget {
+  const _DownloadsTile();
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<DownloadsCubit, DownloadsState>(
+      builder: (context, state) {
+        final count = state.downloaded.length;
+        final active = state.active;
+        return ListTile(
+          leading: const Icon(
+            Icons.download_done_outlined,
+            color: Colors.white70,
+          ),
+          title: Text(
+            count == 0 ? 'No downloads' : '$count downloaded songs',
+            style: const TextStyle(color: Colors.white),
+          ),
+          subtitle: Text(
+            active != null
+                ? 'Downloading ${active.displayTitle} '
+                      '(${(state.progress * 100).round()}%, '
+                      '${state.queued.length} waiting)'
+                : 'For offline playback • ${formatBytes(state.totalBytes)}',
+            style: const TextStyle(color: Colors.white54, fontSize: 12),
+          ),
+          trailing: active != null
+              ? IconButton(
+                  tooltip: 'Cancel downloads',
+                  icon: const Icon(Icons.close, color: Colors.white70),
+                  onPressed: context.read<DownloadsCubit>().cancel,
+                )
+              : count == 0
+              ? null
+              : IconButton(
+                  tooltip: 'Remove all downloads',
+                  icon: const Icon(Icons.delete_outline, color: Colors.white70),
+                  onPressed: () async {
+                    final ok = await showConfirmDialog(
+                      context,
+                      title: 'Remove downloads',
+                      message:
+                          'Delete all $count downloaded songs from this phone?',
+                      confirmLabel: 'Remove',
+                    );
+                    if (ok && context.mounted) {
+                      await context.read<DownloadsCubit>().removeAll();
+                    }
+                  },
+                ),
+        );
+      },
     );
   }
 }

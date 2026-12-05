@@ -1,6 +1,4 @@
-import 'package:echo_mpd/bloc/connection/connection_bloc.dart';
 import 'package:echo_mpd/bloc/navigation/tab_cubit.dart';
-import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/screen/albums_screen.dart';
 import 'package:echo_mpd/screen/artists_screen.dart';
 import 'package:echo_mpd/screen/home_screen.dart';
@@ -8,6 +6,7 @@ import 'package:echo_mpd/screen/playlists_screen.dart';
 import 'package:echo_mpd/screen/queue_screen.dart';
 import 'package:echo_mpd/screen/tracks_screen.dart';
 import 'package:echo_mpd/widgets/bottom_island_widget.dart';
+import 'package:echo_mpd/widgets/download_progress_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -82,67 +81,7 @@ class _MainScreenState extends State<MainScreen> {
               ),
               const Align(
                 alignment: Alignment.topCenter,
-                child: _ReconnectingBanner(),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ReconnectingBanner extends StatelessWidget {
-  const _ReconnectingBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    final reconnecting = context.select<MpdConnectionBloc, bool>(
-      (b) => b.state.phase == ConnectionPhase.reconnecting,
-    );
-    return AnimatedSlide(
-      offset: reconnecting ? Offset.zero : const Offset(0, -1.5),
-      duration: const Duration(milliseconds: 250),
-      child: SafeArea(
-        child: Container(
-          margin: const EdgeInsets.all(8),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          decoration: BoxDecoration(
-            color: AppColors.primary,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 10),
-              const Text(
-                'Connection lost — reconnecting…',
-                style: TextStyle(color: Colors.white, fontSize: 13),
-              ),
-              const SizedBox(width: 4),
-              GestureDetector(
-                onTap: () => context.read<MpdConnectionBloc>().add(
-                  const ReconnectRequested(),
-                ),
-                child: const Padding(
-                  padding: EdgeInsets.only(left: 8),
-                  child: Text(
-                    'RETRY',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
+                child: DownloadProgressBar(),
               ),
             ],
           ),

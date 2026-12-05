@@ -1,4 +1,6 @@
 import 'package:echo_mpd/bloc/connection/connection_bloc.dart';
+import 'package:echo_mpd/data/backend/models.dart';
+import 'package:echo_mpd/data/settings_repository.dart';
 import 'package:echo_mpd/widgets/connecting_state_widget.dart';
 import 'package:echo_mpd/widgets/connection_dialog.dart';
 import 'package:echo_mpd/widgets/error_overlay_widget.dart';
@@ -7,7 +9,7 @@ import 'package:echo_mpd/widgets/loading_state_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-/// Shown until a connection to MPD is established.
+/// Shown until a connection to a server (MPD or Echo) is established.
 ///
 /// All connection logic lives in [MpdConnectionBloc]; this widget only owns
 /// the form controllers and animations.
@@ -25,6 +27,9 @@ class _MpdConnectionGateScreenState extends State<MpdConnectionGateScreen>
   final TextEditingController _portController = TextEditingController(
     text: '6600',
   );
+  final TextEditingController _tokenController = TextEditingController();
+  final TextEditingController _httpController = TextEditingController();
+  final ValueNotifier<BackendKind> _kind = ValueNotifier(BackendKind.mpd);
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   bool _dialogOpen = false;
   late MpdConnectionState _previous;
@@ -50,6 +55,7 @@ class _MpdConnectionGateScreenState extends State<MpdConnectionGateScreen>
     final state = context.read<MpdConnectionBloc>().state;
     _previous = state;
     _syncControllers(state);
+    _loadSaved();
     if (state.phase == ConnectionPhase.failure) _errorController.value = 1;
     if (state.phase == ConnectionPhase.idle) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showDialog());
@@ -63,12 +69,27 @@ class _MpdConnectionGateScreenState extends State<MpdConnectionGateScreen>
     _loadingController.dispose();
     _ipController.dispose();
     _portController.dispose();
+    _tokenController.dispose();
+    _httpController.dispose();
+    _kind.dispose();
     super.dispose();
   }
 
   void _syncControllers(MpdConnectionState state) {
     if (state.host != null) _ipController.text = state.host!;
     if (state.port != null) _portController.text = state.port.toString();
+    if (state.host != null) _kind.value = state.kind;
+  }
+
+  /// Prefills the form with the last server, including its credentials.
+  Future<void> _loadSaved() async {
+    final saved = await context.read<SettingsRepository>().loadServer();
+    if (saved == null || !mounted) return;
+    _kind.value = saved.kind;
+    _ipController.text = saved.host;
+    _portController.text = '${saved.port}';
+    _tokenController.text = saved.token ?? '';
+    _httpController.text = saved.httpBaseUrl ?? '';
   }
 
   Future<void> _showDialog() async {
@@ -79,8 +100,11 @@ class _MpdConnectionGateScreenState extends State<MpdConnectionGateScreen>
       barrierDismissible: false,
       builder: (dialogContext) => ConnectionDialog(
         formKey: _formKey,
+        kind: _kind,
         ipController: _ipController,
         portController: _portController,
+        tokenController: _tokenController,
+        httpController: _httpController,
         isConnecting: false,
         onConnect: () {
           if (!(_formKey.currentState?.validate() ?? false)) return;
@@ -89,6 +113,9 @@ class _MpdConnectionGateScreenState extends State<MpdConnectionGateScreen>
             ConnectionRequested(
               host: _ipController.text,
               port: int.tryParse(_portController.text.trim()) ?? -1,
+              kind: _kind.value,
+              token: _tokenController.text,
+              httpBaseUrl: _httpController.text,
             ),
           );
         },
@@ -132,6 +159,7 @@ class _MpdConnectionGateScreenState extends State<MpdConnectionGateScreen>
                   ),
                   ConnectionPhase.connecting ||
                   ConnectionPhase.connected ||
+                  ConnectionPhase.offline ||
                   ConnectionPhase.reconnecting => ConnectingStateWidget(
                     animation: _pulseController,
                     host: state.host ?? _ipController.text,

@@ -15,7 +15,7 @@ final class PlaylistsRefreshed extends PlaylistsEvent {
 final class SongsAddedToPlaylist extends PlaylistsEvent {
   const SongsAddedToPlaylist(this.playlist, this.songs);
   final String playlist;
-  final List<MpdSong> songs;
+  final List<Track> songs;
 
   @override
   List<Object?> get props => [playlist, songs];

@@ -1,12 +1,12 @@
 import 'package:bloc_test/bloc_test.dart';
-import 'package:dart_mpd/dart_mpd.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/bloc/library/library_bloc.dart';
 import 'package:echo_mpd/bloc/search/search_bloc.dart';
 import 'package:echo_mpd/core/mpd_filter.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
-import '../helpers/mock_mpd_repository.dart';
+import '../helpers/mock_backend.dart';
 
 void main() {
   group('buildLibrary', () {
@@ -17,7 +17,7 @@ void main() {
         albumArtist: 'The Band',
         artist: 'The Band',
         album: 'Debut',
-        track: '2/10',
+        track: 2,
         date: '2001-05-01',
       ),
       song(
@@ -26,7 +26,7 @@ void main() {
         albumArtist: 'The Band',
         artist: 'Singer',
         album: 'Debut',
-        track: '1/10',
+        track: 1,
       ),
       song('y/1.flac', title: 'alpha', artist: 'Solo', album: 'Alone'),
       song('z/loose.mp3'),
@@ -65,10 +65,10 @@ void main() {
   });
 
   group('LibraryBloc', () {
-    late MockMpdRepository mpd;
+    late MockBackend mpd;
 
     setUp(() {
-      mpd = MockMpdRepository();
+      mpd = MockBackend();
       when(() => mpd.allSongs()).thenAnswer(
         (_) async => [song('a.flac', title: 'A', album: 'X', artist: 'Y')],
       );
@@ -76,10 +76,10 @@ void main() {
 
     blocTest<LibraryBloc, LibraryState>(
       'loads on creation and reloads on database change',
-      build: () => LibraryBloc(mpd: mpd),
+      build: () => LibraryBloc(backend: mpd),
       act: (bloc) async {
         await Future<void>.delayed(const Duration(milliseconds: 50));
-        mpd.changesController.add({MpdSubsystem.database});
+        mpd.changesController.add({BackendChange.database});
         await Future<void>.delayed(const Duration(milliseconds: 50));
       },
       verify: (bloc) {
@@ -91,17 +91,17 @@ void main() {
   });
 
   group('SearchBloc', () {
-    late MockMpdRepository mpd;
+    late MockBackend mpd;
 
     setUp(() {
-      mpd = MockMpdRepository();
+      mpd = MockBackend();
       when(() => mpd.search(any())).thenAnswer((_) async => [song('hit.flac')]);
     });
 
     blocTest<SearchBloc, SearchState>(
       'debounces typing and only searches the final query',
       build: () =>
-          SearchBloc(mpd: mpd, debounce: const Duration(milliseconds: 20)),
+          SearchBloc(backend: mpd, debounce: const Duration(milliseconds: 20)),
       act: (bloc) {
         bloc
           ..add(const SearchQueryChanged('be'))
@@ -120,7 +120,7 @@ void main() {
 
     blocTest<SearchBloc, SearchState>(
       'short queries do not hit the server',
-      build: () => SearchBloc(mpd: mpd, debounce: Duration.zero),
+      build: () => SearchBloc(backend: mpd, debounce: Duration.zero),
       act: (bloc) => bloc.add(const SearchQueryChanged('b')),
       wait: const Duration(milliseconds: 10),
       expect: () => [const SearchState(query: 'b')],

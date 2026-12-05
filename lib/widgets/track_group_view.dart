@@ -1,7 +1,7 @@
-import 'package:dart_mpd/dart_mpd.dart';
-import 'package:echo_mpd/core/song_extensions.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/utils/time_format_utils.dart';
+import 'package:echo_mpd/widgets/download_button.dart';
 import 'package:echo_mpd/widgets/playlist_tile.dart';
 import 'package:echo_mpd/widgets/song_more_bottom_popup_sheet_widget.dart';
 import 'package:flutter/material.dart';
@@ -30,7 +30,7 @@ class TrackGroupView extends StatelessWidget {
   });
 
   final Widget artWork;
-  final List<MpdSong> tracks;
+  final List<Track> tracks;
   final String type;
   final String name;
   final String? artist;
@@ -40,7 +40,7 @@ class TrackGroupView extends StatelessWidget {
   final VoidCallback onPlay;
   final VoidCallback onShuffle;
   final VoidCallback onEnqueue;
-  final List<SongAction> Function(int index, MpdSong song)? extraActionsBuilder;
+  final List<SongAction> Function(int index, Track song)? extraActionsBuilder;
   final bool showTrackNumbers;
 
   /// Enables drag-to-reorder when set.
@@ -141,6 +141,7 @@ class TrackGroupView extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       ...headerActions,
+                      DownloadButton(tracks: tracks),
                       IconButton(
                         tooltip: 'Add to queue',
                         onPressed: tracks.isEmpty ? null : onEnqueue,

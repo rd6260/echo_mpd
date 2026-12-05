@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dart_mpd/dart_mpd.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/data/album_art_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -17,7 +17,7 @@ class AlbumArt extends StatefulWidget {
     this.showPlaceholderLabel = false,
   });
 
-  final MpdSong? song;
+  final Track? song;
 
   /// Expected logical size, used to decode the image at a lower resolution.
   final double? size;

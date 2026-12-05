@@ -1,10 +1,9 @@
 import 'dart:ui';
 
-import 'package:dart_mpd/dart_mpd.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/bloc/lyrics/lyrics_bloc.dart';
 import 'package:echo_mpd/bloc/player/player_bloc.dart';
-import 'package:echo_mpd/core/song_extensions.dart';
-import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/backend/music_backend.dart';
 import 'package:echo_mpd/data/settings_repository.dart';
 import 'package:echo_mpd/service/lyrics_service.dart';
 import 'package:echo_mpd/widgets/album_art.dart';
@@ -38,7 +37,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (context) => LyricsBloc(
-        mpd: context.read<MpdRepository>(),
+        backend: context.read<MusicBackend>(),
         service: context.read<LyricsService>(),
         settings: context.read<SettingsRepository>(),
       ),
@@ -70,7 +69,7 @@ class _Backdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final song = context.select<PlayerBloc, MpdSong?>((b) => b.state.song);
+    final song = context.select<PlayerBloc, Track?>((b) => b.state.song);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -108,7 +107,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final song = context.select<PlayerBloc, MpdSong?>((b) => b.state.song);
+    final song = context.select<PlayerBloc, Track?>((b) => b.state.song);
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 8, 8),
       child: Row(
@@ -160,12 +159,14 @@ class _Header extends StatelessWidget {
             onPressed: song == null
                 ? null
                 : () {
-                    final bloc = context.read<LyricsBloc>();
-                    bloc.add(
+                    final state = context.read<LyricsBloc>().state;
+                    context.read<LyricsBloc>().add(
                       LyricsRequested(
                         song,
                         force: true,
-                        source: bloc.state.source,
+                        // Keep a provider the user picked; otherwise go
+                        // through the usual order again.
+                        source: state.chosen ? state.source : null,
                       ),
                     );
                   },
@@ -181,9 +182,7 @@ class _Footer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final source = context.select<LyricsBloc, LyricsSource?>(
-      (b) => b.state.status == LyricsStatus.loaded ? b.state.source : null,
-    );
+    final credit = context.select<LyricsBloc, String?>((b) => b.state.credit);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Column(
@@ -192,10 +191,10 @@ class _Footer extends StatelessWidget {
           SizedBox(
             height: 18,
             child: AnimatedOpacity(
-              opacity: source == null ? 0 : 1,
+              opacity: credit == null ? 0 : 1,
               duration: const Duration(milliseconds: 300),
               child: Text(
-                source == null ? '' : 'Lyrics provided by ${source.label}',
+                credit ?? '',
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.45),
                   fontSize: 11,

@@ -3,10 +3,10 @@ part of 'queue_bloc.dart';
 class QueueState extends Equatable {
   const QueueState({this.songs = const [], this.message});
 
-  final List<MpdSong> songs;
+  final List<Track> songs;
   final UiMessage? message;
 
-  QueueState copyWith({List<MpdSong>? songs, UiMessage? message}) {
+  QueueState copyWith({List<Track>? songs, UiMessage? message}) {
     return QueueState(songs: songs ?? this.songs, message: message);
   }
 

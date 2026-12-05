@@ -7,12 +7,12 @@ class PlaylistsState extends Equatable {
     this.message,
   });
 
-  final List<PlaylistModified> playlists;
+  final List<PlaylistInfo> playlists;
   final bool loaded;
   final UiMessage? message;
 
   PlaylistsState copyWith({
-    List<PlaylistModified>? playlists,
+    List<PlaylistInfo>? playlists,
     bool? loaded,
     UiMessage? message,
   }) {

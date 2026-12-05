@@ -13,7 +13,7 @@ final class FavoritesRefreshed extends FavoritesEvent {
 
 final class FavoriteToggled extends FavoritesEvent {
   const FavoriteToggled(this.song);
-  final MpdSong song;
+  final Track song;
 
   @override
   List<Object?> get props => [song];

@@ -1,10 +1,9 @@
 import 'dart:async';
 
 import 'package:bloc_concurrency/bloc_concurrency.dart';
-import 'package:dart_mpd/dart_mpd.dart';
-import 'package:echo_mpd/core/song_extensions.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/data/models.dart';
-import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/backend/music_backend.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -16,28 +15,31 @@ part 'library_state.dart';
 ///
 /// Reloads automatically when MPD reports a database change.
 class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
-  LibraryBloc({required MpdRepository mpd})
-    : _mpd = mpd,
+  LibraryBloc({required MusicBackend backend})
+    : _backend = backend,
       super(const LibraryState()) {
     on<LibraryRequested>(_onRequested, transformer: restartable());
     on<_LibraryCleared>((e, emit) => emit(const LibraryState()));
 
-    _changesSub = _mpd.changes.listen((changed) {
-      if (changed.contains(MpdSubsystem.database)) {
+    _changesSub = _backend.changes.listen((changed) {
+      if (changed.contains(BackendChange.database)) {
         add(const LibraryRequested(force: true));
       }
     });
-    _connectionSub = _mpd.connectionStatusStream.listen((status) {
-      if (status == MpdConnectionStatus.disconnected) {
+    _connectionSub = _backend.connectionStatusStream.listen((status) {
+      if (status == BackendConnectionStatus.disconnected) {
         add(const _LibraryCleared());
+      } else if (status == BackendConnectionStatus.offline) {
+        // Show what can be played without the server.
+        add(const LibraryRequested(force: true));
       }
     });
-    if (_mpd.isConnected) add(const LibraryRequested());
+    if (_backend.isConnected) add(const LibraryRequested());
   }
 
-  final MpdRepository _mpd;
-  late final StreamSubscription<Set<MpdSubsystem>> _changesSub;
-  late final StreamSubscription<MpdConnectionStatus> _connectionSub;
+  final MusicBackend _backend;
+  late final StreamSubscription<Set<BackendChange>> _changesSub;
+  late final StreamSubscription<BackendConnectionStatus> _connectionSub;
 
   Future<void> _onRequested(
     LibraryRequested event,
@@ -52,7 +54,7 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
       ),
     );
     try {
-      final songs = await _mpd.allSongs();
+      final songs = await _backend.allSongs();
       final data = await compute(buildLibrary, songs);
       emit(
         LibraryState(
@@ -62,7 +64,7 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
           artists: data.artists,
         ),
       );
-    } on MpdCommandException catch (e) {
+    } on BackendException catch (e) {
       emit(
         state.copyWith(
           status: state.songs.isEmpty ? LibraryStatus.failure : state.status,
@@ -83,7 +85,7 @@ class LibraryBloc extends Bloc<LibraryEvent, LibraryState> {
 
 class LibraryData {
   const LibraryData(this.songs, this.albums, this.artists);
-  final List<MpdSong> songs;
+  final List<Track> songs;
   final List<Album> albums;
   final List<Artist> artists;
 }
@@ -93,7 +95,7 @@ String _sortKey(String s) {
   return lower.startsWith('the ') ? lower.substring(4) : lower;
 }
 
-int _compareSongsInAlbum(MpdSong a, MpdSong b) {
+int _compareSongsInAlbum(Track a, Track b) {
   final disc = a.discNumber.compareTo(b.discNumber);
   if (disc != 0) return disc;
   final track = a.trackNumber.compareTo(b.trackNumber);
@@ -102,8 +104,8 @@ int _compareSongsInAlbum(MpdSong a, MpdSong b) {
 }
 
 /// Groups [songs] into albums and artists. Pure, so it can run in an isolate.
-LibraryData buildLibrary(List<MpdSong> songs) {
-  final albumMap = <String, List<MpdSong>>{};
+LibraryData buildLibrary(List<Track> songs) {
+  final albumMap = <String, List<Track>>{};
   final albumMeta = <String, (String, String)>{};
   for (final song in songs) {
     final artist = song.displayAlbumArtist;

@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:bloc_concurrency/bloc_concurrency.dart';
-import 'package:dart_mpd/dart_mpd.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/data/models.dart';
-import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/backend/music_backend.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -55,12 +55,12 @@ class PlaylistDetailState extends Equatable {
 
   final String name;
   final PlaylistDetailStatus status;
-  final List<MpdSong> songs;
+  final List<Track> songs;
   final UiMessage? message;
 
   PlaylistDetailState copyWith({
     PlaylistDetailStatus? status,
-    List<MpdSong>? songs,
+    List<Track>? songs,
     UiMessage? message,
   }) {
     return PlaylistDetailState(
@@ -82,32 +82,32 @@ class PlaylistDetailState extends Equatable {
 /// Contents of a single stored playlist, kept in sync with the server.
 class PlaylistDetailBloc
     extends Bloc<PlaylistDetailEvent, PlaylistDetailState> {
-  PlaylistDetailBloc({required MpdRepository mpd, required String name})
-    : _mpd = mpd,
+  PlaylistDetailBloc({required MusicBackend backend, required String name})
+    : _backend = backend,
       super(PlaylistDetailState(name: name)) {
     on<PlaylistDetailRequested>(_onRequested, transformer: restartable());
     on<PlaylistSongRemoved>(_onRemoved, transformer: sequential());
     on<PlaylistSongReordered>(_onReordered, transformer: sequential());
 
-    _sub = _mpd.changes.listen((changed) {
-      if (changed.contains(MpdSubsystem.storedPlaylist)) {
+    _sub = _backend.changes.listen((changed) {
+      if (changed.contains(BackendChange.playlists)) {
         add(const PlaylistDetailRequested());
       }
     });
     add(const PlaylistDetailRequested());
   }
 
-  final MpdRepository _mpd;
-  late final StreamSubscription<Set<MpdSubsystem>> _sub;
+  final MusicBackend _backend;
+  late final StreamSubscription<Set<BackendChange>> _sub;
 
   Future<void> _onRequested(
     PlaylistDetailRequested event,
     Emitter<PlaylistDetailState> emit,
   ) async {
     try {
-      final songs = await _mpd.playlistSongs(state.name);
+      final songs = await _backend.playlistSongs(state.name);
       emit(state.copyWith(status: PlaylistDetailStatus.loaded, songs: songs));
-    } on MpdCommandException catch (e) {
+    } on BackendException catch (e) {
       emit(
         state.copyWith(
           status: state.songs.isEmpty
@@ -127,8 +127,8 @@ class PlaylistDetailBloc
     final previous = state.songs;
     emit(state.copyWith(songs: [...previous]..removeAt(event.index)));
     try {
-      await _mpd.removeFromPlaylist(state.name, event.index);
-    } on MpdCommandException catch (e) {
+      await _backend.removeFromPlaylist(state.name, event.index);
+    } on BackendException catch (e) {
       emit(
         state.copyWith(
           songs: previous,
@@ -153,8 +153,8 @@ class PlaylistDetailBloc
     songs.insert(newIndex, songs.removeAt(event.oldIndex));
     emit(state.copyWith(songs: songs));
     try {
-      await _mpd.moveInPlaylist(state.name, event.oldIndex, newIndex);
-    } on MpdCommandException catch (e) {
+      await _backend.moveInPlaylist(state.name, event.oldIndex, newIndex);
+    } on BackendException catch (e) {
       emit(
         state.copyWith(
           songs: previous,

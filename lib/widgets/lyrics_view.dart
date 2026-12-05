@@ -270,7 +270,7 @@ class _LyricLine extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Padding(
-        padding: EdgeInsets.symmetric(vertical: synced ? 12 : 6),
+        padding: EdgeInsets.symmetric(vertical: synced ? 3 : 1),
         child: AnimatedScale(
           scale: isCurrent || !synced ? 1 : 0.96,
           alignment: Alignment.centerLeft,
@@ -439,12 +439,18 @@ class _NoLyrics extends StatelessWidget {
       title: failed ? 'Couldn\'t load lyrics' : 'No lyrics found',
       subtitle: failed
           ? 'Check your internet connection and try again.'
+          : state.viaServer
+          ? 'Neither the Echo server nor ${current.label} has lyrics for this song.'
           : '${current.label} doesn\'t have lyrics for this song.',
       actions: [
         if (failed)
           FilledButton.icon(
             onPressed: () => bloc.add(
-              LyricsRequested(song, force: true, source: state.source),
+              LyricsRequested(
+                song,
+                force: true,
+                source: state.chosen ? state.source : null,
+              ),
             ),
             style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
             icon: const Icon(Icons.refresh_rounded),

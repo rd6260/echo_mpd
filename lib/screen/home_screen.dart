@@ -6,6 +6,7 @@ import 'package:echo_mpd/bloc/queue/queue_bloc.dart';
 import 'package:echo_mpd/core/navigation.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/widgets/album_card.dart';
+import 'package:echo_mpd/widgets/offline_chip.dart';
 import 'package:echo_mpd/widgets/tab_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -17,6 +18,9 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return TabPage(
       title: 'Home',
+      actions: const [
+        Padding(padding: EdgeInsets.only(bottom: 6), child: OfflineChip()),
+      ],
       onRefresh: () async {
         context.read<LibraryBloc>().add(const LibraryRequested(force: true));
         context.read<FavoritesBloc>().add(const FavoritesRefreshed());

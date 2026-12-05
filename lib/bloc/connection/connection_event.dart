@@ -13,12 +13,21 @@ final class ConnectionStarted extends MpdConnectionEvent {
 }
 
 final class ConnectionRequested extends MpdConnectionEvent {
-  const ConnectionRequested({required this.host, required this.port});
+  const ConnectionRequested({
+    required this.host,
+    required this.port,
+    this.kind = BackendKind.mpd,
+    this.token,
+    this.httpBaseUrl,
+  });
   final String host;
   final int port;
+  final BackendKind kind;
+  final String? token;
+  final String? httpBaseUrl;
 
   @override
-  List<Object?> get props => [host, port];
+  List<Object?> get props => [host, port, kind, token, httpBaseUrl];
 }
 
 final class ConnectionErrorDismissed extends MpdConnectionEvent {
@@ -39,7 +48,7 @@ final class ReconnectRequested extends MpdConnectionEvent {
 
 final class _ConnectionStatusChanged extends MpdConnectionEvent {
   const _ConnectionStatusChanged(this.status);
-  final MpdConnectionStatus status;
+  final BackendConnectionStatus status;
 
   @override
   List<Object?> get props => [status];

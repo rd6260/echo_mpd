@@ -1,6 +1,5 @@
 import 'package:echo_mpd/bloc/player/player_bloc.dart';
 import 'package:echo_mpd/core/navigation.dart';
-import 'package:echo_mpd/core/song_extensions.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/widgets/album_art.dart';
 import 'package:flutter/material.dart';

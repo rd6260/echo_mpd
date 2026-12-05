@@ -49,7 +49,7 @@ final class VolumeChanged extends PlayerEvent {
 
 final class _PlayerSongUpdated extends PlayerEvent {
   const _PlayerSongUpdated(this.song);
-  final MpdSong? song;
+  final Track? song;
 
   @override
   List<Object?> get props => [song];
@@ -57,7 +57,7 @@ final class _PlayerSongUpdated extends PlayerEvent {
 
 final class _PlayerStatusUpdated extends PlayerEvent {
   const _PlayerStatusUpdated(this.status);
-  final MpdStatus status;
+  final PlaybackStatus status;
 
   @override
   List<Object?> get props => [status];

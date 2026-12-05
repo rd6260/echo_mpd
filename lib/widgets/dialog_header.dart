@@ -26,7 +26,7 @@ class DialogHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'MPD Connection',
+                'Server Connection',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 22,

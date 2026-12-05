@@ -7,15 +7,15 @@ class FavoritesState extends Equatable {
     this.message,
   });
 
-  final List<MpdSong> songs;
+  final List<Track> songs;
   final bool loaded;
   final UiMessage? message;
 
-  bool contains(MpdSong? song) =>
+  bool contains(Track? song) =>
       song != null && songs.any((s) => s.file == song.file);
 
   FavoritesState copyWith({
-    List<MpdSong>? songs,
+    List<Track>? songs,
     bool? loaded,
     UiMessage? message,
   }) {

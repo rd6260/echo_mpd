@@ -41,7 +41,7 @@ class IdleStateWidget extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Connect to your MPD server to start streaming music',
+              'Connect to your MPD or Echo server to start listening',
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.6),
                 fontSize: 16,

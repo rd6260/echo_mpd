@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dart_mpd/dart_mpd.dart';
-import 'package:echo_mpd/core/song_extensions.dart';
-import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/backend/models.dart';
+import 'package:echo_mpd/data/backend/music_backend.dart';
 import 'package:echo_mpd/service/lastfm_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -12,20 +11,22 @@ import 'package:path_provider/path_provider.dart';
 
 /// Resolves album covers to local files.
 ///
-/// Lookup order: in-memory → disk cache → Last.fm → MPD (`albumart` /
-/// `readpicture`). Requests for the same album are de-duplicated.
+/// Lookup order: in-memory → disk cache → server → Last.fm. For MPD the
+/// server is only asked after Last.fm (`albumart`/`readpicture` are slow); the
+/// Echo daemon serves resized covers, so it goes first. Requests for the same
+/// album are de-duplicated.
 class AlbumArtRepository {
   AlbumArtRepository({
-    required MpdRepository mpd,
+    required MusicBackend backend,
     LastfmService? lastfm,
     http.Client? httpClient,
     Future<Directory> Function()? cacheDirectory,
-  }) : _mpd = mpd,
+  }) : _backend = backend,
        _lastfm = lastfm ?? LastfmService(),
        _http = httpClient ?? http.Client(),
        _cacheDirectory = cacheDirectory ?? getTemporaryDirectory;
 
-  final MpdRepository _mpd;
+  final MusicBackend _backend;
   final LastfmService _lastfm;
   final http.Client _http;
   final Future<Directory> Function() _cacheDirectory;
@@ -36,21 +37,23 @@ class AlbumArtRepository {
   /// Last.fm's "no image" placeholder.
   static const _lastfmPlaceholder = '2a96cbd8b46e442fc41c2b86b821562f';
 
-  static String keyFor(MpdSong song) {
+  static String keyFor(Track song) {
+    // Echo: covers are content-addressed on the server.
+    if (song.coverId != null) return 'echo-${song.coverId}';
     final album = song.hasAlbum ? song.displayAlbum : p.dirname(song.file);
     return '${song.displayAlbumArtist} - $album';
   }
 
   /// Synchronously returns an already resolved cover, to avoid flicker.
-  File? cached(MpdSong song) => _resolved[keyFor(song)];
+  File? cached(Track song) => _resolved[keyFor(song)];
 
-  bool isResolved(MpdSong song) => _resolved.containsKey(keyFor(song));
+  bool isResolved(Track song) => _resolved.containsKey(keyFor(song));
 
-  Future<File?> artFor(MpdSong song) {
+  Future<File?> artFor(Track song) {
     final key = keyFor(song);
     return _memory.putIfAbsent(key, () async {
       final file = await _load(song, key);
-      if (file == null && !_mpd.isConnected) {
+      if (file == null && !_backend.isConnected) {
         // Probably a transient failure: allow a retry later.
         _memory.remove(key);
       } else {
@@ -72,13 +75,15 @@ class AlbumArtRepository {
     return cleaned.length > 150 ? cleaned.substring(0, 150) : cleaned;
   }
 
-  Future<File?> _load(MpdSong song, String key) async {
+  Future<File?> _load(Track song, String key) async {
     try {
       final file = File(p.join((await _dir()).path, '${_safeName(key)}.img'));
       if (await file.exists() && await file.length() > 0) return file;
 
-      final bytes =
-          await _fromLastfm(song) ?? await _mpd.fetchCoverArt(song.file);
+      final serverFirst = _backend.kind == BackendKind.echo;
+      final bytes = serverFirst
+          ? await _backend.fetchCoverArt(song) ?? await _fromLastfm(song)
+          : await _fromLastfm(song) ?? await _backend.fetchCoverArt(song);
       if (bytes == null || bytes.isEmpty) return null;
       await file.writeAsBytes(bytes, flush: true);
       return file;
@@ -88,7 +93,7 @@ class AlbumArtRepository {
     }
   }
 
-  Future<Uint8List?> _fromLastfm(MpdSong song) async {
+  Future<Uint8List?> _fromLastfm(Track song) async {
     if (!song.hasAlbum) return null;
     try {
       final url = await _lastfm.getLargestAlbumArt(

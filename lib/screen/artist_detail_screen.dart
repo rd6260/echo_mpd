@@ -8,6 +8,7 @@ import 'package:echo_mpd/widgets/album_card.dart';
 import 'package:echo_mpd/widgets/now_playing_card.dart';
 import 'package:echo_mpd/widgets/playlist_tile.dart';
 import 'package:echo_mpd/widgets/tab_page.dart';
+import 'package:echo_mpd/widgets/download_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -46,10 +47,7 @@ class _ArtistBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final queue = context.read<QueueBloc>();
     final songs = artist.songs;
-    final total = songs.fold<Duration>(
-      Duration.zero,
-      (t, s) => t + (s.duration ?? Duration(seconds: s.time ?? 0)),
-    );
+    final total = songs.fold<Duration>(Duration.zero, (t, s) => t + s.length);
 
     return CustomScrollView(
       slivers: [
@@ -112,6 +110,7 @@ class _ArtistBody extends StatelessWidget {
                             icon: Icons.queue_music,
                             onTap: () => queue.add(SongsEnqueued(songs)),
                           ),
+                          DownloadButton(tracks: songs),
                         ],
                       ),
                     ],

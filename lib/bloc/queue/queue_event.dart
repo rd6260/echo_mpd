@@ -10,7 +10,7 @@ sealed class QueueEvent extends Equatable {
 /// Play a song that is already in the queue.
 final class QueueSongTapped extends QueueEvent {
   const QueueSongTapped(this.song);
-  final MpdSong song;
+  final Track song;
 
   @override
   List<Object?> get props => [song];
@@ -18,7 +18,7 @@ final class QueueSongTapped extends QueueEvent {
 
 final class QueueSongRemoved extends QueueEvent {
   const QueueSongRemoved(this.song);
-  final MpdSong song;
+  final Track song;
 
   @override
   List<Object?> get props => [song];
@@ -52,7 +52,7 @@ final class QueueSavedAsPlaylist extends QueueEvent {
 /// Append songs to the queue, or insert them after the current song.
 final class SongsEnqueued extends QueueEvent {
   const SongsEnqueued(this.songs, {this.next = false});
-  final List<MpdSong> songs;
+  final List<Track> songs;
   final bool next;
 
   @override
@@ -62,7 +62,7 @@ final class SongsEnqueued extends QueueEvent {
 /// Play a song right away, adding it to the queue if needed.
 final class SongPlayedNow extends QueueEvent {
   const SongPlayedNow(this.song);
-  final MpdSong song;
+  final Track song;
 
   @override
   List<Object?> get props => [song];
@@ -71,7 +71,7 @@ final class SongPlayedNow extends QueueEvent {
 /// Replace the whole queue and start playing.
 final class QueueReplaced extends QueueEvent {
   const QueueReplaced(this.songs, {this.startIndex = 0, this.shuffle = false});
-  final List<MpdSong> songs;
+  final List<Track> songs;
   final int startIndex;
   final bool shuffle;
 
@@ -86,7 +86,7 @@ final class LibraryShuffled extends QueueEvent {
 
 final class _QueueUpdated extends QueueEvent {
   const _QueueUpdated(this.songs);
-  final List<MpdSong> songs;
+  final List<Track> songs;
 
   @override
   List<Object?> get props => [songs];

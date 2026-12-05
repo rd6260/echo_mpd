@@ -3,7 +3,7 @@ import 'package:echo_mpd/bloc/queue/queue_bloc.dart';
 import 'package:echo_mpd/bloc/search/search_bloc.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/data/models.dart';
-import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/backend/music_backend.dart';
 import 'package:echo_mpd/screen/artists_screen.dart';
 import 'package:echo_mpd/widgets/album_card.dart';
 import 'package:echo_mpd/widgets/now_playing_card.dart';
@@ -17,7 +17,7 @@ class SearchScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) => SearchBloc(mpd: context.read<MpdRepository>()),
+      create: (context) => SearchBloc(backend: context.read<MusicBackend>()),
       child: const _SearchView(),
     );
   }

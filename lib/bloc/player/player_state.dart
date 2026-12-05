@@ -5,20 +5,20 @@ enum PlaybackRepeat { off, all, one }
 class PlayerState extends Equatable {
   const PlayerState({
     this.song,
-    this.playback = MpdState.stop,
+    this.playback = PlayState.stop,
     this.elapsed = Duration.zero,
     this.elapsedAt,
     this.duration,
     this.random = false,
     this.repeat = false,
-    this.single = MpdSingle.disabled,
+    this.single = false,
     this.consume = false,
     this.volume,
     this.message,
   });
 
-  final MpdSong? song;
-  final MpdState playback;
+  final Track? song;
+  final PlayState playback;
 
   /// Elapsed time as reported by MPD at [elapsedAt].
   final Duration elapsed;
@@ -29,7 +29,7 @@ class PlayerState extends Equatable {
 
   final bool random;
   final bool repeat;
-  final MpdSingle single;
+  final bool single;
   final bool consume;
 
   /// `null` when MPD has no mixer.
@@ -37,15 +37,13 @@ class PlayerState extends Equatable {
 
   final UiMessage? message;
 
-  bool get isPlaying => playback == MpdState.play;
+  bool get isPlaying => playback == PlayState.play;
 
   Duration get totalDuration => duration ?? song?.length ?? Duration.zero;
 
   PlaybackRepeat get repeatMode {
     if (!repeat) return PlaybackRepeat.off;
-    return single == MpdSingle.disabled
-        ? PlaybackRepeat.all
-        : PlaybackRepeat.one;
+    return single ? PlaybackRepeat.one : PlaybackRepeat.all;
   }
 
   /// Elapsed time extrapolated to [now] while playing.
@@ -58,14 +56,14 @@ class PlayerState extends Equatable {
   }
 
   PlayerState copyWith({
-    MpdSong? Function()? song,
-    MpdState? playback,
+    Track? Function()? song,
+    PlayState? playback,
     Duration? elapsed,
     DateTime? elapsedAt,
     Duration? Function()? duration,
     bool? random,
     bool? repeat,
-    MpdSingle? single,
+    bool? single,
     bool? consume,
     int? Function()? volume,
     UiMessage? message,

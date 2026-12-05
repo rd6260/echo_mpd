@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:bloc_concurrency/bloc_concurrency.dart';
-import 'package:dart_mpd/dart_mpd.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/data/models.dart';
-import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/backend/music_backend.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -12,28 +12,30 @@ part 'queue_state.dart';
 
 /// The play queue and every operation that changes it.
 class QueueBloc extends Bloc<QueueEvent, QueueState> {
-  QueueBloc({required MpdRepository mpd})
-    : _mpd = mpd,
-      super(QueueState(songs: mpd.queue)) {
+  QueueBloc({required MusicBackend backend})
+    : _backend = backend,
+      super(QueueState(songs: backend.queue)) {
     on<_QueueUpdated>((e, emit) => emit(state.copyWith(songs: e.songs)));
     on<QueueSongTapped>(_onSongTapped);
     on<QueueSongRemoved>(_onSongRemoved, transformer: sequential());
     on<QueueReordered>(_onReordered, transformer: sequential());
     on<QueueCleared>(
-      (e, emit) => _run(emit, _mpd.clearQueue, success: 'Queue cleared'),
+      (e, emit) => _run(emit, _backend.clearQueue, success: 'Queue cleared'),
     );
-    on<QueueShuffled>((e, emit) => _run(emit, _mpd.shuffleQueue));
+    on<QueueShuffled>((e, emit) => _run(emit, _backend.shuffleQueue));
     on<QueueSavedAsPlaylist>(_onSavedAsPlaylist);
     on<SongsEnqueued>(_onSongsEnqueued);
-    on<SongPlayedNow>((e, emit) => _run(emit, () => _mpd.playNow(e.song)));
+    on<SongPlayedNow>((e, emit) => _run(emit, () => _backend.playNow(e.song)));
     on<QueueReplaced>(_onReplaced);
-    on<LibraryShuffled>((e, emit) => _run(emit, _mpd.replaceQueueWithLibrary));
+    on<LibraryShuffled>(
+      (e, emit) => _run(emit, _backend.replaceQueueWithLibrary),
+    );
 
-    _sub = _mpd.queueStream.listen((q) => add(_QueueUpdated(q)));
+    _sub = _backend.queueStream.listen((q) => add(_QueueUpdated(q)));
   }
 
-  final MpdRepository _mpd;
-  late final StreamSubscription<List<MpdSong>> _sub;
+  final MusicBackend _backend;
+  late final StreamSubscription<List<Track>> _sub;
 
   Future<void> _onSongTapped(
     QueueSongTapped event,
@@ -42,8 +44,8 @@ class QueueBloc extends Bloc<QueueEvent, QueueState> {
     final id = event.song.id;
     final pos = event.song.pos;
     await _run(emit, () {
-      if (id != null) return _mpd.playId(id);
-      return _mpd.playAt(pos ?? state.songs.indexOf(event.song));
+      if (id != null) return _backend.playId(id);
+      return _backend.playAt(pos ?? state.songs.indexOf(event.song));
     });
   }
 
@@ -55,7 +57,7 @@ class QueueBloc extends Bloc<QueueEvent, QueueState> {
     if (id == null) return;
     // Optimistic removal; the idle loop will confirm with the real queue.
     emit(state.copyWith(songs: state.songs.where((s) => s.id != id).toList()));
-    await _run(emit, () => _mpd.removeFromQueue(id));
+    await _run(emit, () => _backend.removeFromQueue(id));
   }
 
   Future<void> _onReordered(
@@ -75,7 +77,7 @@ class QueueBloc extends Bloc<QueueEvent, QueueState> {
     emit(state.copyWith(songs: songs));
 
     final id = song.id;
-    if (id != null) await _run(emit, () => _mpd.moveInQueue(id, newIndex));
+    if (id != null) await _run(emit, () => _backend.moveInQueue(id, newIndex));
   }
 
   Future<void> _onSavedAsPlaylist(
@@ -86,7 +88,7 @@ class QueueBloc extends Bloc<QueueEvent, QueueState> {
     if (name.isEmpty) return;
     await _run(
       emit,
-      () => _mpd.saveQueueAsPlaylist(name),
+      () => _backend.saveQueueAsPlaylist(name, state.songs),
       success: 'Saved queue as "$name"',
     );
   }
@@ -100,12 +102,9 @@ class QueueBloc extends Bloc<QueueEvent, QueueState> {
     final what = count == 1 ? '1 song' : '$count songs';
     await _run(emit, () async {
       if (event.next) {
-        // Insert in reverse so the order is preserved after the current song.
-        for (final song in event.songs.reversed) {
-          await _mpd.playNext(song.file);
-        }
+        await _backend.playNext(event.songs);
       } else {
-        await _mpd.addAllToQueue(event.songs.map((s) => s.file));
+        await _backend.addAllToQueue(event.songs);
       }
     }, success: event.next ? 'Playing $what next' : 'Added $what to queue');
   }
@@ -116,8 +115,8 @@ class QueueBloc extends Bloc<QueueEvent, QueueState> {
   ) async {
     await _run(
       emit,
-      () => _mpd.replaceQueue(
-        event.songs.map((s) => s.file).toList(),
+      () => _backend.replaceQueue(
+        event.songs,
         startIndex: event.startIndex,
         shuffle: event.shuffle,
       ),
@@ -132,7 +131,7 @@ class QueueBloc extends Bloc<QueueEvent, QueueState> {
     try {
       await action();
       if (success != null) emit(state.copyWith(message: UiMessage(success)));
-    } on MpdCommandException catch (e) {
+    } on BackendException catch (e) {
       emit(state.copyWith(message: UiMessage(e.message, isError: true)));
     }
   }

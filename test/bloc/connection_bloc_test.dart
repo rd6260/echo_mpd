@@ -1,11 +1,11 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:echo_mpd/bloc/connection/connection_bloc.dart';
-import 'package:echo_mpd/data/mpd_repository.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/data/settings_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
-import '../helpers/mock_mpd_repository.dart';
+import '../helpers/mock_backend.dart';
 
 class MockSettingsRepository extends Mock implements SettingsRepository {}
 
@@ -14,18 +14,20 @@ void main() {
     registerFallbackValue(const ServerConfig(host: '', port: 0));
   });
 
-  late MockMpdRepository mpd;
+  late MockBackend mpd;
   late MockSettingsRepository settings;
 
   setUp(() {
-    mpd = MockMpdRepository(connected: false);
+    mpd = MockBackend(connected: false);
     settings = MockSettingsRepository();
     when(() => settings.saveServer(any())).thenAnswer((_) async {});
     when(() => settings.clearServer()).thenAnswer((_) async {});
     when(() => mpd.disconnect()).thenAnswer((_) async {});
+    when(() => settings.loadLocalMode()).thenAnswer((_) async => false);
   });
 
-  MpdConnectionBloc build() => MpdConnectionBloc(mpd: mpd, settings: settings);
+  MpdConnectionBloc build() =>
+      MpdConnectionBloc(backend: mpd, settings: settings);
 
   blocTest<MpdConnectionBloc, MpdConnectionState>(
     'goes idle when no server is saved',
@@ -46,7 +48,7 @@ void main() {
         (_) async => const ServerConfig(host: '10.0.0.2', port: 6600),
       );
       when(
-        () => mpd.connect(host: '10.0.0.2', port: 6600),
+        () => mpd.connect(const ServerConfig(host: '10.0.0.2', port: 6600)),
       ).thenAnswer((_) async {});
     },
     build: build,
@@ -69,7 +71,7 @@ void main() {
   blocTest<MpdConnectionBloc, MpdConnectionState>(
     'reports a readable error and does not save on failure',
     setUp: () => when(
-      () => mpd.connect(host: 'box', port: 6600),
+      () => mpd.connect(const ServerConfig(host: 'box', port: 6600)),
     ).thenThrow(Exception('SocketException: Connection refused')),
     build: build,
     act: (b) => b.add(const ConnectionRequested(host: ' box ', port: 6600)),
@@ -97,12 +99,7 @@ void main() {
         ConnectionPhase.failure,
       ),
     ],
-    verify: (_) => verifyNever(
-      () => mpd.connect(
-        host: any(named: 'host'),
-        port: any(named: 'port'),
-      ),
-    ),
+    verify: (_) => verifyNever(() => mpd.connect(any())),
   );
 
   blocTest<MpdConnectionBloc, MpdConnectionState>(
@@ -110,9 +107,9 @@ void main() {
     build: build,
     seed: () => const MpdConnectionState(phase: ConnectionPhase.connected),
     act: (b) async {
-      mpd.connection.add(MpdConnectionStatus.reconnecting);
+      mpd.connection.add(BackendConnectionStatus.reconnecting);
       await Future<void>.delayed(Duration.zero);
-      mpd.connection.add(MpdConnectionStatus.connected);
+      mpd.connection.add(BackendConnectionStatus.connected);
     },
     expect: () => [
       const MpdConnectionState(phase: ConnectionPhase.reconnecting),

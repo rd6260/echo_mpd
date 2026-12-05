@@ -1,4 +1,4 @@
-import 'package:dart_mpd/dart_mpd.dart';
+import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/bloc/playlists/playlists_bloc.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:flutter/material.dart';
@@ -126,7 +126,7 @@ Future<bool> showConfirmDialog(
 /// Lets the user pick (or create) a playlist and adds [songs] to it.
 Future<void> showAddToPlaylistSheet(
   BuildContext context,
-  List<MpdSong> songs,
+  List<Track> songs,
 ) async {
   final bloc = context.read<PlaylistsBloc>();
   final name = await showModalBottomSheet<String>(
@@ -201,14 +201,17 @@ class _PlaylistPickerSheet extends StatelessWidget {
                   return ListView(
                     shrinkWrap: true,
                     children: [
-                      for (final p in state.playlists)
+                      // Rule-based playlists choose their own tracks.
+                      for (final p in state.playlists.where(
+                        (p) => !p.isRuleBased,
+                      ))
                         ListTile(
                           leading: const _PlaylistIcon(icon: Icons.queue_music),
                           title: Text(
-                            p.playlist,
+                            p.name,
                             style: const TextStyle(color: Colors.white),
                           ),
-                          onTap: () => Navigator.of(context).pop(p.playlist),
+                          onTap: () => Navigator.of(context).pop(p.name),
                         ),
                     ],
                   );
