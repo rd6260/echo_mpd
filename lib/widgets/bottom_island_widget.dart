@@ -1,4 +1,5 @@
 import 'package:echo_mpd/bloc/navigation/tab_cubit.dart';
+import 'package:echo_mpd/bloc/navigation/tab_order_cubit.dart';
 import 'package:echo_mpd/core/navigation.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/widgets/now_playing_card.dart';
@@ -81,7 +82,8 @@ class _BottomIslandWidgetState extends State<BottomIslandWidget> {
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: [
-                              for (final tab in MainTab.values)
+                              for (final tab
+                                  in context.watch<TabOrderCubit>().state)
                                 GestureDetector(
                                   key: _tabKeys[tab],
                                   behavior: HitTestBehavior.translucent,

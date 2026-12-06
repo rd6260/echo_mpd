@@ -5,8 +5,16 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 /// Progress of saving songs for offline, floating at the top of the main
 /// screen's tabs while downloads run. Tap to stop them.
-class DownloadProgressBar extends StatelessWidget {
+class DownloadProgressBar extends StatefulWidget {
   const DownloadProgressBar({super.key});
+
+  @override
+  State<DownloadProgressBar> createState() => _DownloadProgressBarState();
+}
+
+class _DownloadProgressBarState extends State<DownloadProgressBar> {
+  /// The last state with a run, shown while the bar slides away.
+  DownloadsState? _shown;
 
   @override
   Widget build(BuildContext context) {
@@ -20,6 +28,8 @@ class DownloadProgressBar extends StatelessWidget {
           a.active != b.active,
       builder: (context, state) {
         final visible = state.busy && state.batchTotal > 0;
+        if (visible) _shown = state;
+        final shown = _shown;
         return IgnorePointer(
           ignoring: !visible,
           child: AnimatedSlide(
@@ -29,10 +39,16 @@ class DownloadProgressBar extends StatelessWidget {
             child: AnimatedOpacity(
               opacity: visible ? 1 : 0,
               duration: const Duration(milliseconds: 200),
-              child: Padding(
-                padding: EdgeInsets.only(top: top + 4, left: 16, right: 16),
-                child: _Pill(state: state),
-              ),
+              child: shown == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: EdgeInsets.only(
+                        top: top + 4,
+                        left: 16,
+                        right: 16,
+                      ),
+                      child: _Pill(state: shown),
+                    ),
             ),
           ),
         );
@@ -83,10 +99,7 @@ class _Pill extends StatelessWidget {
                           : 'Saving for offline · $title',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                      ),
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
                     ),
                   ),
                   const SizedBox(width: 8),

@@ -55,15 +55,16 @@ void main() {
     act: (b) => b.add(const ConnectionStarted()),
     expect: () => [
       const MpdConnectionState(phase: ConnectionPhase.initializing),
-      const MpdConnectionState(
-        phase: ConnectionPhase.connecting,
-        host: '10.0.0.2',
-        port: 6600,
-      ),
+      // The app opens while it connects.
+      isA<MpdConnectionState>()
+          .having((s) => s.phase, 'phase', ConnectionPhase.connecting)
+          .having((s) => s.resuming, 'resuming', true)
+          .having((s) => s.isInApp, 'isInApp', true),
       const MpdConnectionState(
         phase: ConnectionPhase.connected,
         host: '10.0.0.2',
         port: 6600,
+        resuming: true,
       ),
     ],
   );

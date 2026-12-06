@@ -1,5 +1,7 @@
 import 'package:echo_mpd/bloc/connection/connection_bloc.dart';
 import 'package:echo_mpd/bloc/downloads/downloads_cubit.dart';
+import 'package:echo_mpd/bloc/navigation/tab_cubit.dart';
+import 'package:echo_mpd/bloc/navigation/tab_order_cubit.dart';
 import 'package:echo_mpd/bloc/settings/settings_bloc.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/data/album_art_repository.dart';
@@ -7,6 +9,7 @@ import 'package:echo_mpd/data/backend/backend_router.dart';
 import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/data/settings_repository.dart';
 import 'package:echo_mpd/service/lyrics_service.dart';
+import 'package:echo_mpd/screen/tab_order_screen.dart';
 import 'package:echo_mpd/utils/time_format_utils.dart';
 import 'package:echo_mpd/widgets/dialogs.dart';
 import 'package:echo_mpd/widgets/playback_target_toggle.dart';
@@ -252,6 +255,23 @@ class _SettingsView extends StatelessWidget {
                   ),
                   if (state.lastfm != null) _LastfmTile(state.lastfm!),
                 ],
+                const _Section('NAVIGATION'),
+                BlocBuilder<TabOrderCubit, List<MainTab>>(
+                  builder: (context, order) => _Tile(
+                    icon: Icons.reorder_rounded,
+                    title: 'Tab order',
+                    subtitle: order.map(TabOrderScreen.title).join(' · '),
+                    trailing: const Icon(
+                      Icons.chevron_right_rounded,
+                      color: Colors.white54,
+                    ),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const TabOrderScreen(),
+                      ),
+                    ),
+                  ),
+                ),
                 const _Section('LYRICS'),
                 if (state.kind == BackendKind.echo)
                   const ListTile(

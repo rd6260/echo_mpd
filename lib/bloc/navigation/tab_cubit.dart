@@ -6,7 +6,8 @@ enum MainTab {
   tracks('TRACKS'),
   playlists('PLAYLISTS'),
   albums('ALBUMS'),
-  artists('ARTISTS');
+  artists('ARTISTS'),
+  stats('STATS');
 
   const MainTab(this.label);
   final String label;

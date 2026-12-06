@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -489,6 +490,75 @@ class BackendRouter implements MusicBackend {
     required PlaylistRules rules,
     String? newName,
   }) => _echoOnline.updateRulePlaylist(name, rules: rules, newName: newName);
+
+  /// Listening stats from the Echo server's play history. The last answer
+  /// for each [key] is kept, so they still show offline (`cached: true`).
+  Future<(ScrobbleStats, {bool cached})> scrobbleStats(
+    String range, {
+    DateTime? from,
+    DateTime? to,
+    bool lastfm = false,
+  }) async {
+    final (json, :cached) = await _statsCall(
+      'stats_${lastfm ? 'lastfm' : 'echo'}_${_rangeKey(range, from, to)}',
+      lastfm,
+      (p) => p.scrobbleStats(from: from, to: to, range: range, lastfm: lastfm),
+    );
+    return (ScrobbleStats.fromJson(json), cached: cached);
+  }
+
+  /// "More stats" for the same period as [scrobbleStats].
+  Future<(StatsDetails, {bool cached})> statsDetails(
+    String range, {
+    DateTime? from,
+    DateTime? to,
+    bool lastfm = false,
+  }) async {
+    final (json, :cached) = await _statsCall(
+      'details_${lastfm ? 'lastfm' : 'echo'}_${_rangeKey(range, from, to)}',
+      lastfm,
+      (p) => p.statsDetails(from: from, to: to, lastfm: lastfm),
+    );
+    return (StatsDetails.fromJson(json), cached: cached);
+  }
+
+  static String _rangeKey(String range, DateTime? from, DateTime? to) =>
+      range == 'custom'
+      ? 'custom_${from?.millisecondsSinceEpoch}_${to?.millisecondsSinceEpoch}'
+      : range;
+
+  /// Asks the server and saves the answer under [metaKey]; offline, answers
+  /// with the saved copy.
+  Future<(Map<String, dynamic>, {bool cached})> _statsCall(
+    String metaKey,
+    bool lastfm,
+    Future<Map<String, dynamic>> Function(EchoBackend) call,
+  ) async {
+    final p = _provider;
+    if (p is! EchoBackend) {
+      throw const BackendException('Stats need an Echo server');
+    }
+    if (p.isConnected) {
+      try {
+        final json = await call(p);
+        await _store?.setMeta(metaKey, jsonEncode(json));
+        return (json, cached: false);
+      } on BackendException catch (e) {
+        // A refusal from Last.fm (not set up, bad key) is worth showing;
+        // anything else falls back to the last answer below.
+        if (lastfm && p.isConnected) {
+          final saved = await _store?.getMeta(metaKey);
+          if (saved == null) rethrow;
+        }
+        debugPrint('Stats: $e');
+      }
+    }
+    final saved = await _store?.getMeta(metaKey);
+    if (saved == null) {
+      throw const BackendException('Stats need a connection to the server');
+    }
+    return (jsonDecode(saved) as Map<String, dynamic>, cached: true);
+  }
 
   /// The server is unreachable (and has been for a few seconds): only
   /// downloaded music plays, and only on the phone.

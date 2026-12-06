@@ -1,3 +1,4 @@
+import 'package:echo_mpd/bloc/playback_target/playback_target_cubit.dart';
 import 'package:echo_mpd/bloc/player/player_bloc.dart';
 import 'package:echo_mpd/bloc/player/progress_cubit.dart';
 import 'package:echo_mpd/core/theme.dart';
@@ -119,12 +120,17 @@ class ControlButtonsWidget extends StatelessWidget {
   }
 }
 
-/// Volume slider; hidden when MPD has no mixer.
+/// Volume slider for the server; hidden when MPD has no mixer, and while
+/// playing on this phone (its volume buttons do that).
 class VolumeControl extends StatelessWidget {
   const VolumeControl({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final local = context.select<PlaybackTargetCubit, bool>(
+      (c) => c.state.local,
+    );
+    if (local) return const SizedBox.shrink();
     final volume = context.select<PlayerBloc, int?>((b) => b.state.volume);
     if (volume == null) return const SizedBox(height: 48);
     return Row(
@@ -132,12 +138,18 @@ class VolumeControl extends StatelessWidget {
         const Icon(Icons.volume_down, color: Colors.grey, size: 20),
         Expanded(
           child: Slider(
-            value: volume.toDouble(),
+            // A mixer can take the daemon's stream past 100 %.
+            value: volume.clamp(0, 100).toDouble(),
             max: 100,
             onChanged: (v) =>
                 context.read<PlayerBloc>().add(VolumeChanged(v.round())),
           ),
         ),
+        if (volume > 100)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Text('$volume%', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+          ),
         const Icon(Icons.volume_up, color: Colors.grey, size: 20),
       ],
     );

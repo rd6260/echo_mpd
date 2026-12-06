@@ -34,11 +34,13 @@ class LibraryState extends Equatable {
   Artist? artistByName(String name) =>
       artists.where((a) => a.name == name).firstOrNull;
 
-  /// Albums ordered by the most recently modified song.
+  /// Albums ordered by their most recently added song.
   List<Album> recentlyAdded({int limit = 20}) {
-    final withDates = albums.where((a) => a.lastModified != null).toList()
-      ..sort((a, b) => b.lastModified!.compareTo(a.lastModified!));
-    return withDates.take(limit).toList();
+    final dated = [
+      for (final a in albums)
+        if (a.added case final added?) (a, added),
+    ]..sort((x, y) => y.$2.compareTo(x.$2));
+    return [for (final (album, _) in dated.take(limit)) album];
   }
 
   LibraryState copyWith({

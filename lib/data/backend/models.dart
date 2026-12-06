@@ -2,6 +2,7 @@ import 'package:echo_mpd/data/backend/playlist_rules.dart';
 import 'package:equatable/equatable.dart';
 
 export 'package:echo_mpd/data/backend/playlist_rules.dart';
+export 'package:echo_mpd/data/backend/scrobble_stats.dart';
 
 /// Which kind of server the app talks to.
 enum BackendKind {

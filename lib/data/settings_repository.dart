@@ -40,6 +40,7 @@ class SettingsRepository {
   static const _httpBaseKey = 'mpd_http_base';
   static const _localModeKey = 'local_playback';
   static const _lyricsSourceKey = 'lyrics_source';
+  static const _tabOrderKey = 'tab_order';
 
   Future<ServerConfig?> loadServer() async {
     final prefs = await _prefs;
@@ -94,4 +95,11 @@ class SettingsRepository {
     final prefs = await _prefs;
     await prefs.setString(_lyricsSourceKey, source.name);
   }
+
+  /// Tab names in the order chosen, or null for the default order.
+  Future<List<String>?> loadTabOrder() async =>
+      (await _prefs).getStringList(_tabOrderKey);
+
+  Future<void> saveTabOrder(List<String> names) async =>
+      (await _prefs).setStringList(_tabOrderKey, names);
 }

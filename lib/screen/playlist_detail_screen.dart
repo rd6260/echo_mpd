@@ -5,6 +5,7 @@ import 'package:echo_mpd/core/navigation.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/data/backend/music_backend.dart';
+import 'package:echo_mpd/widgets/playlist_cover.dart';
 import 'package:echo_mpd/widgets/album_art.dart';
 import 'package:echo_mpd/widgets/dialogs.dart';
 import 'package:echo_mpd/widgets/now_playing_card.dart';
@@ -135,18 +136,12 @@ class _PlaylistDetailView extends StatelessWidget {
             }
             final songs = state.songs;
             return TrackGroupView(
-              artWork: songs.isEmpty
-                  ? Container(
-                      color: AppColors.surfaceHigh,
-                      child: Icon(
-                        rules != null
-                            ? Icons.auto_awesome_rounded
-                            : Icons.queue_music,
-                        color: Colors.white54,
-                        size: 48,
-                      ),
-                    )
-                  : AlbumArt(song: songs.first, size: 130),
+              artWork: PlaylistArtGrid(
+                songs: songs,
+                size: 130,
+                ruleBased: rules != null,
+                iconSize: 48,
+              ),
               tracks: songs,
               type: rules != null ? 'RULE-BASED PLAYLIST' : 'PLAYLIST',
               name: name,

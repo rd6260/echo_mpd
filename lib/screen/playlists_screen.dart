@@ -5,6 +5,7 @@ import 'package:echo_mpd/bloc/queue/queue_bloc.dart';
 import 'package:echo_mpd/core/navigation.dart';
 import 'package:echo_mpd/core/theme.dart';
 import 'package:echo_mpd/data/backend/backend_router.dart';
+import 'package:echo_mpd/widgets/playlist_cover.dart';
 import 'package:echo_mpd/widgets/dialogs.dart';
 import 'package:echo_mpd/widgets/tab_page.dart';
 import 'package:flutter/material.dart';
@@ -221,20 +222,7 @@ class _PlaylistTile extends StatelessWidget {
         : 'Modified ${modified.toLocal().toString().substring(0, 10)}';
     return ListTile(
       contentPadding: const EdgeInsets.only(left: 20, right: 8),
-      leading: Container(
-        width: 50,
-        height: 50,
-        decoration: BoxDecoration(
-          color: rules != null
-              ? AppColors.primary.withValues(alpha: 0.18)
-              : AppColors.surfaceHigh,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Icon(
-          rules != null ? Icons.auto_awesome_rounded : Icons.queue_music,
-          color: rules != null ? AppColors.primary : Colors.white70,
-        ),
-      ),
+      leading: PlaylistCover(playlist: playlist),
       title: Text(
         playlist.name,
         maxLines: 1,

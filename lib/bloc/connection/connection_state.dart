@@ -26,6 +26,7 @@ class MpdConnectionState extends Equatable {
     this.port,
     this.errorMessage,
     this.kind = BackendKind.mpd,
+    this.resuming = false,
   });
 
   final ConnectionPhase phase;
@@ -34,11 +35,16 @@ class MpdConnectionState extends Equatable {
   final String? errorMessage;
   final BackendKind kind;
 
+  /// Connecting to the saved server at launch. The app opens right away with
+  /// the offline copy instead of waiting on a "connecting" screen.
+  final bool resuming;
+
   /// Whether the main UI (rather than the connection gate) should be shown.
   bool get isInApp =>
       phase == ConnectionPhase.connected ||
       phase == ConnectionPhase.reconnecting ||
-      phase == ConnectionPhase.offline;
+      phase == ConnectionPhase.offline ||
+      (phase == ConnectionPhase.connecting && resuming);
 
   MpdConnectionState copyWith({
     ConnectionPhase? phase,
@@ -46,6 +52,7 @@ class MpdConnectionState extends Equatable {
     int? port,
     Object? errorMessage = _unset,
     BackendKind? kind,
+    bool? resuming,
   }) {
     return MpdConnectionState(
       phase: phase ?? this.phase,
@@ -55,9 +62,10 @@ class MpdConnectionState extends Equatable {
           ? this.errorMessage
           : errorMessage as String?,
       kind: kind ?? this.kind,
+      resuming: resuming ?? this.resuming,
     );
   }
 
   @override
-  List<Object?> get props => [phase, host, port, errorMessage, kind];
+  List<Object?> get props => [phase, host, port, errorMessage, kind, resuming];
 }

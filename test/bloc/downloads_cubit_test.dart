@@ -36,9 +36,11 @@ void main() {
     registerFallbackValue(song('x'));
     when(() => router.store).thenReturn(store);
     when(() => router.httpHeaders).thenReturn(const {});
-    when(
-      () => router.streamUri(any()),
-    ).thenAnswer((i) => Uri.parse('http://echo/${(i.positionalArguments.first as Track).file}'));
+    when(() => router.streamUri(any())).thenAnswer(
+      (i) => Uri.parse(
+        'http://echo/${(i.positionalArguments.first as Track).file}',
+      ),
+    );
     when(() => store.downloads()).thenAnswer((_) async => const []);
     when(() => store.addDownload(any(), any(), any())).thenAnswer((_) async {});
     gates = {};

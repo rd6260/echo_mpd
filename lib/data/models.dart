@@ -25,6 +25,17 @@ class Album extends Equatable {
   Duration get totalDuration =>
       songs.fold(Duration.zero, (sum, s) => sum + s.length);
 
+  /// When the album's newest song was added to the library (the
+  /// modification date where the server doesn't record that, as with MPD).
+  DateTime? get added {
+    DateTime? latest;
+    for (final s in songs) {
+      final a = s.added;
+      if (a != null && (latest == null || a.isAfter(latest))) latest = a;
+    }
+    return latest;
+  }
+
   DateTime? get lastModified {
     DateTime? latest;
     for (final s in songs) {

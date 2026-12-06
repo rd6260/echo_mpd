@@ -574,6 +574,42 @@ class EchoBackend implements MusicBackend {
   // Rule-based playlists ------------------------------------------------------
 
   /// What a playlist with [rules] would hold right now.
+  /// Raw stats answer for plays from [from] (all time if null): the
+  /// server's own play history, or the Last.fm account's with [lastfm].
+  /// [range] names the period for Last.fm's charts.
+  Future<Map<String, dynamic>> scrobbleStats({
+    DateTime? from,
+    DateTime? to,
+    required String range,
+    bool lastfm = false,
+  }) async {
+    final r = await _get(lastfm ? '/stats/lastfm' : '/stats/scrobbles', {
+      'range': range,
+      if (from != null) 'from': '${from.millisecondsSinceEpoch ~/ 1000}',
+      if (to != null) 'to': '${to.millisecondsSinceEpoch ~/ 1000}',
+      'tz': '${DateTime.now().timeZoneOffset.inMinutes}',
+      'limit': '10',
+    });
+    return r as Map<String, dynamic>;
+  }
+
+  /// "More stats" for the plays in [from] .. [to].
+  Future<Map<String, dynamic>> statsDetails({
+    DateTime? from,
+    DateTime? to,
+    bool lastfm = false,
+  }) async {
+    final r = await _get(
+      lastfm ? '/stats/lastfm/details' : '/stats/scrobbles/details',
+      {
+        if (from != null) 'from': '${from.millisecondsSinceEpoch ~/ 1000}',
+        if (to != null) 'to': '${to.millisecondsSinceEpoch ~/ 1000}',
+        'tz': '${DateTime.now().timeZoneOffset.inMinutes}',
+      },
+    );
+    return r as Map<String, dynamic>;
+  }
+
   Future<RulePreview> previewRules(
     PlaylistRules rules, {
     int limit = 50,

@@ -45,7 +45,7 @@ class MpdConnectionBloc extends Bloc<MpdConnectionEvent, MpdConnectionState> {
       emit(state.copyWith(phase: ConnectionPhase.idle));
       return;
     }
-    await _connect(saved, emit);
+    await _connect(saved, emit, resuming: true);
   }
 
   Future<void> _onRequested(
@@ -86,14 +86,16 @@ class MpdConnectionBloc extends Bloc<MpdConnectionEvent, MpdConnectionState> {
 
   Future<void> _connect(
     ServerConfig config,
-    Emitter<MpdConnectionState> emit,
-  ) async {
+    Emitter<MpdConnectionState> emit, {
+    bool resuming = false,
+  }) async {
     emit(
       MpdConnectionState(
         phase: ConnectionPhase.connecting,
         host: config.host,
         port: config.port,
         kind: config.kind,
+        resuming: resuming,
       ),
     );
     try {

@@ -1,8 +1,10 @@
+import 'package:echo_mpd/bloc/stats/stats_cubit.dart';
 import 'package:echo_mpd/bloc/connection/connection_bloc.dart';
 import 'package:echo_mpd/bloc/downloads/downloads_cubit.dart';
 import 'package:echo_mpd/bloc/favorites/favorites_bloc.dart';
 import 'package:echo_mpd/bloc/library/library_bloc.dart';
 import 'package:echo_mpd/bloc/navigation/tab_cubit.dart';
+import 'package:echo_mpd/bloc/navigation/tab_order_cubit.dart';
 import 'package:echo_mpd/bloc/playback_target/playback_target_cubit.dart';
 import 'package:echo_mpd/bloc/player/player_bloc.dart';
 import 'package:echo_mpd/bloc/player/progress_cubit.dart';
@@ -101,12 +103,17 @@ class _EchoAppState extends State<EchoApp> {
           BlocProvider(create: (_) => TabCubit()),
           BlocProvider(
             lazy: false,
+            create: (_) => TabOrderCubit(settings: _settings),
+          ),
+          BlocProvider(
+            lazy: false,
             create: (_) => DownloadsCubit(router: _backend),
           ),
           BlocProvider(
             create: (_) =>
                 PlaybackTargetCubit(router: _backend, settings: _settings),
           ),
+          BlocProvider(create: (_) => StatsCubit(backend: _backend)),
         ],
         child: MaterialApp(
           title: 'Echo',
@@ -125,9 +132,16 @@ class _EchoAppState extends State<EchoApp> {
             // Leaving the app (disconnect / server change): drop pushed routes.
             listener: (context, state) =>
                 _navigatorKey.currentState?.popUntil((r) => r.isFirst),
-            buildWhen: (a, b) => a.isInApp != b.isInApp,
+            buildWhen: (a, b) =>
+                a.isInApp != b.isInApp ||
+                (a.phase == ConnectionPhase.initializing) !=
+                    (b.phase == ConnectionPhase.initializing),
             builder: (context, state) => state.isInApp
                 ? const MainScreen()
+                // Reading the saved server takes a moment; show nothing
+                // rather than flashing the connection screen.
+                : state.phase == ConnectionPhase.initializing
+                ? const ColoredBox(color: Colors.black)
                 : const MpdConnectionGateScreen(),
           ),
         ),
