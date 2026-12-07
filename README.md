@@ -26,6 +26,20 @@ A clean, modern, and feature-rich mobile remote for [MPD (Music Player Daemon)](
 
 
 
+## 🔗 The Echo music system
+
+This project is one part of a small music system:
+
+| Project | What it does |
+| --- | --- |
+| [Echo Music Daemon](https://github.com/rd6260/echo-music-daemon) | The daemon: library, playback, streaming, scrobbling and the HTTP API the clients use. |
+| [emdpcpp](https://github.com/rd6260/emdpcpp) | Terminal client, after ncmpcpp. Controls the daemon's playback. |
+| [Echo MPD](https://github.com/rd6260/echo_mpd) (this one) | Android client: remote control, streaming and offline playback. Also speaks MPD. |
+| [songos](https://github.com/rd6260/songos) | TUI for building the library: downloads from YouTube Music, and fixes tags, cover art and lyrics. |
+
+With an Echo Music Daemon server the app gets the extra features (streaming, offline library, rule-based playlists, scrobble stats); with a plain MPD server it works as an MPD remote.
+
+
 ## 🏗️ Architecture
 
 State management uses [flutter_bloc](https://pub.dev/packages/flutter_bloc):
