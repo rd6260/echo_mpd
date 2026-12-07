@@ -12,7 +12,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 /// Shows lyrics from [LyricsBloc]. Synced lyrics follow playback, highlight
 /// the current line and can be tapped to seek.
 class LyricsView extends StatelessWidget {
-  const LyricsView({super.key});
+  const LyricsView({super.key, this.wide = false});
+
+  /// Lines start at a fixed left margin across the whole width (the
+  /// landscape layout), instead of a block centred on the longest line.
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +31,7 @@ class LyricsView extends StatelessWidget {
             subtitle: 'Enjoy the music',
           ),
           LyricsStatus.loaded => _LyricsLines(
+            wide: wide,
             key: ValueKey('${state.songFile}|${state.source}'),
             state: state,
           ),
@@ -45,8 +50,9 @@ class LyricsView extends StatelessWidget {
 // -----------------------------------------------------------------------------
 
 class _LyricsLines extends StatefulWidget {
-  const _LyricsLines({super.key, required this.state});
+  const _LyricsLines({super.key, required this.state, this.wide = false});
   final LyricsState state;
+  final bool wide;
 
   @override
   State<_LyricsLines> createState() => _LyricsLinesState();
@@ -123,44 +129,54 @@ class _LyricsLinesState extends State<_LyricsLines> {
     final state = widget.state;
     final synced = state.synced;
 
-    final list = SingleChildScrollView(
-      controller: _scroll,
-      padding: EdgeInsets.fromLTRB(
-        24,
-        synced ? 160 : 32,
-        24,
-        synced ? 320 : 64,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (!synced)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 20),
-              child: _Chip(
-                icon: Icons.sync_disabled_rounded,
-                text: 'Not synced to playback',
-              ),
-            ),
-          for (var i = 0; i < state.lines.length; i++)
-            _LyricLine(
-              key: _keys[i],
-              text: state.lines[i].text,
-              synced: synced,
-              isCurrent: i == _current,
-              isPast: i < _current,
-              onTap: synced
-                  ? () {
-                      context.read<PlayerBloc>().add(
-                        SeekRequested(
-                          Duration(milliseconds: state.lines[i].startTimeMs),
-                        ),
-                      );
-                      _resume();
-                    }
-                  : null,
-            ),
-        ],
+    // Room above the first and below the last line, so either can sit at the
+    // reading position; less of it when the view is short (landscape).
+    final list = LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        controller: _scroll,
+        padding: EdgeInsets.fromLTRB(
+          widget.wide ? 40 : 24,
+          synced ? math.min(160, box.maxHeight * 0.3) : 32,
+          widget.wide ? 40 : 24,
+          synced ? math.min(320, box.maxHeight * 0.55) : 64,
+        ),
+        child: SizedBox(
+          // Wide: the column spans the view, so lines share one left edge.
+          width: widget.wide ? double.infinity : null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!synced)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 20),
+                  child: _Chip(
+                    icon: Icons.sync_disabled_rounded,
+                    text: 'Not synced to playback',
+                  ),
+                ),
+              for (var i = 0; i < state.lines.length; i++)
+                _LyricLine(
+                  key: _keys[i],
+                  text: state.lines[i].text,
+                  synced: synced,
+                  isCurrent: i == _current,
+                  isPast: i < _current,
+                  onTap: synced
+                      ? () {
+                          context.read<PlayerBloc>().add(
+                            SeekRequested(
+                              Duration(
+                                milliseconds: state.lines[i].startTimeMs,
+                              ),
+                            ),
+                          );
+                          _resume();
+                        }
+                      : null,
+                ),
+            ],
+          ),
+        ),
       ),
     );
 
@@ -398,24 +414,32 @@ class _LoadingLyricsState extends State<_LoadingLyrics>
     const widths = [0.8, 0.6, 0.9, 0.5, 0.75, 0.65];
     return FadeTransition(
       opacity: Tween(begin: 0.25, end: 0.6).animate(_pulse),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 160, 24, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final w in widths)
-              FractionallySizedBox(
-                widthFactor: w,
-                child: Container(
-                  height: 26,
-                  margin: const EdgeInsets.symmetric(vertical: 13),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(8),
+      child: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            24,
+            math.min(160, box.maxHeight * 0.3),
+            24,
+            0,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final w in widths)
+                FractionallySizedBox(
+                  widthFactor: w,
+                  child: Container(
+                    height: 26,
+                    margin: const EdgeInsets.symmetric(vertical: 13),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -487,7 +511,7 @@ class _Message extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
