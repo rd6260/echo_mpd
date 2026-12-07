@@ -582,13 +582,14 @@ class EchoBackend implements MusicBackend {
     DateTime? to,
     required String range,
     bool lastfm = false,
+    int limit = 10,
   }) async {
     final r = await _get(lastfm ? '/stats/lastfm' : '/stats/scrobbles', {
       'range': range,
       if (from != null) 'from': '${from.millisecondsSinceEpoch ~/ 1000}',
       if (to != null) 'to': '${to.millisecondsSinceEpoch ~/ 1000}',
       'tz': '${DateTime.now().timeZoneOffset.inMinutes}',
-      'limit': '10',
+      'limit': '$limit',
     });
     return r as Map<String, dynamic>;
   }

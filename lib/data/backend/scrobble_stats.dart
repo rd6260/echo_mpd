@@ -15,6 +15,7 @@ class ScrobbleStats extends Equatable {
     this.topAlbums = const [],
     this.days = const [],
     this.hours = const [],
+    this.hoursListened,
     this.recent = const [],
   });
 
@@ -35,6 +36,10 @@ class ScrobbleStats extends Equatable {
 
   /// Plays per hour of the day (0–23).
   final List<int> hours;
+
+  /// Listening time per hour of the day (0–23). Unknown for Last.fm and
+  /// servers from before it was reported.
+  final List<Duration>? hoursListened;
 
   /// The latest plays, newest first (whatever the range).
   final List<RecentPlay> recent;
@@ -94,6 +99,10 @@ class ScrobbleStats extends Equatable {
             ),
       ],
       hours: [for (final h in (j['hours'] as List? ?? const [])) n(h)],
+      hoursListened: switch (j['hours_listened_ms']) {
+        final List l => [for (final ms in l) Duration(milliseconds: n(ms))],
+        _ => null,
+      },
       recent: [
         for (final r
             in (j['recent'] as List? ?? const []).cast<Map<String, dynamic>>())
@@ -125,6 +134,7 @@ class ScrobbleStats extends Equatable {
     topAlbums,
     days,
     hours,
+    hoursListened,
     recent,
   ];
 }

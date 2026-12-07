@@ -111,7 +111,10 @@ void main() {
     seen.clear();
   });
 
-  setUpAll(() => registerFallbackValue(_FakeStore()));
+  setUpAll(() {
+    registerFallbackValue(_FakeStore());
+    registerFallbackValue(<Track>[]);
+  });
 
   tearDown(() async {
     await router.disconnect();
@@ -153,12 +156,51 @@ void main() {
   });
 
   test('a phone chosen by the user stays chosen', () async {
-    await router.setLocalMode(true, transfer: false);
+    await router.setLocalMode(true);
     set(BackendConnectionStatus.reconnecting);
     await _wait(_grace);
     set(BackendConnectionStatus.connected);
     await _wait();
     expect(router.localMode, isTrue);
+  });
+
+  test('the phone and the server keep separate queues', () async {
+    const serverSong = Track(file: 'server.mp3', id: 1);
+    const phoneSong = Track(file: 'phone.mp3', id: 1);
+    when(() => echo.queue).thenReturn(const [serverSong]);
+    when(() => local.queue).thenReturn(const [phoneSong]);
+    when(() => local.addAllToQueue(any())).thenAnswer((_) async {});
+    when(() => echo.addAllToQueue(any())).thenAnswer((_) async {});
+
+    expect(router.queue, [serverSong]);
+    await router.setLocalMode(true);
+    expect(router.queue, [phoneSong]);
+    await router.addAllToQueue(const [Track(file: 'new.mp3')]);
+    verify(() => local.addAllToQueue(any())).called(1);
+
+    await router.setLocalMode(false);
+    expect(router.queue, [serverSong]);
+    await router.addAllToQueue(const [Track(file: 'new.mp3')]);
+    verify(() => echo.addAllToQueue(any())).called(1);
+
+    // Switching hands nothing over and stops nothing, either way.
+    verifyNever(
+      () => echo.replaceQueue(
+        any(),
+        startIndex: any(named: 'startIndex'),
+        shuffle: any(named: 'shuffle'),
+      ),
+    );
+    verifyNever(
+      () => local.replaceQueue(
+        any(),
+        startIndex: any(named: 'startIndex'),
+        shuffle: any(named: 'shuffle'),
+      ),
+    );
+    verifyNever(() => echo.togglePlayPause());
+    verifyNever(() => local.togglePlayPause());
+    verifyNever(() => local.addAllToQueue(const [serverSong]));
   });
 }
 

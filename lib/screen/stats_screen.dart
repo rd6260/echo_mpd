@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:echo_mpd/bloc/library/library_bloc.dart';
@@ -6,6 +7,7 @@ import 'package:echo_mpd/bloc/queue/queue_bloc.dart';
 import 'package:echo_mpd/bloc/stats/stats_cubit.dart';
 import 'package:echo_mpd/core/navigation.dart';
 import 'package:echo_mpd/core/theme.dart';
+import 'package:echo_mpd/data/album_art_repository.dart';
 import 'package:echo_mpd/data/backend/backend_router.dart';
 import 'package:echo_mpd/data/backend/models.dart';
 import 'package:echo_mpd/widgets/album_art.dart';
@@ -13,6 +15,7 @@ import 'package:echo_mpd/widgets/tab_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+part 'album_chart.dart';
 part 'more_stats_screen.dart';
 
 /// Listening stats from the Echo server's play history (its own scrobbles,
@@ -160,27 +163,66 @@ class StatsScreen extends StatelessWidget {
       ];
     }
     final cubit = context.read<StatsCubit>();
+    final singleDay =
+        _Window.of(state, stats.days.map((d) => d.day)).bucket == _Bucket.hour;
+    // Last.fm has no durations; older servers send no time per hour.
+    final hoursListened = stats.hoursListened;
+    final canTime = (stats.listened ?? Duration.zero) > Duration.zero;
+    final canHoursTime = canTime && hoursListened != null;
+    // A single day's activity is by hour.
+    final activityTime =
+        state.activityTime && (singleDay ? canHoursTime : canTime);
+    final hoursTime = state.hoursTime && canHoursTime;
+    List<int> hours(bool time) =>
+        time ? [for (final h in hoursListened!) h.inMinutes] : stats.hours;
+    Widget toggle(bool show, bool time, ValueChanged<bool> onChanged) => show
+        ? _Segmented<bool>(
+            values: const [false, true],
+            selected: time,
+            label: (t) => t ? 'Time' : 'Plays',
+            onChanged: onChanged,
+          )
+        : const SizedBox.shrink();
 
     return [
       SliverToBoxAdapter(child: _Summary(stats: stats)),
-      const _Heading('Activity'),
+      _ToggleHeading(
+        'Activity',
+        toggle(
+          singleDay ? canHoursTime : canTime,
+          activityTime,
+          cubit.setActivityTime,
+        ),
+      ),
       SliverToBoxAdapter(
         child: _Card(
           child: _ActivityChart(
             state: state,
-            days: {for (final d in stats.days) d.day: d.plays},
-            hours: stats.hours,
+            days: {
+              for (final d in stats.days)
+                d.day: activityTime ? d.listened.inMinutes : d.plays,
+            },
+            hours: hours(activityTime),
+            format: activityTime ? _minutes : _compact,
+            unit: activityTime ? 'listening' : 'plays',
           ),
         ),
       ),
       // A single day's activity already is by hour; Last.fm's long ranges
       // have no hours.
-      if (_Window.of(state, stats.days.map((d) => d.day)).bucket !=
-              _Bucket.hour &&
-          stats.hours.any((h) => h > 0)) ...[
-        const _Heading('Time of day'),
+      if (!singleDay && stats.hours.any((h) => h > 0)) ...[
+        _ToggleHeading(
+          'Time of day',
+          toggle(canHoursTime, hoursTime, cubit.setHoursTime),
+        ),
         SliverToBoxAdapter(
-          child: _Card(child: _HoursChart(hours: stats.hours)),
+          child: _Card(
+            child: _HoursChart(
+              hours: hours(hoursTime),
+              format: hoursTime ? _minutes : _compact,
+              unit: hoursTime ? 'listening' : 'plays',
+            ),
+          ),
         ),
       ],
       SliverToBoxAdapter(

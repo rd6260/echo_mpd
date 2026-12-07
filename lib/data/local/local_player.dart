@@ -19,7 +19,11 @@ typedef PlayRecorder = void Function(Track track, DateTime startedAt);
 class LocalPlayer implements PlayerBackend {
   LocalPlayer({AudioPlayer? player}) : _player = player ?? AudioPlayer() {
     _subs.addAll([
-      _player.playerStateStream.listen((_) => _emitStatus()),
+      _player.playerStateStream.listen((_) {
+        _emitStatus();
+        // Keep the saved position current (pausing, then closing the app).
+        _persist();
+      }),
       _player.positionDiscontinuityStream.listen((_) => _emitStatus()),
       _player.currentIndexStream.listen(_onIndex),
       _player.durationStream.listen((_) => _emitStatus()),
@@ -424,19 +428,6 @@ class LocalPlayer implements PlayerBackend {
     _endSession();
     await _setQueue(list, index: start, play: true);
   }
-
-  /// Hands the queue over from another player, continuing where it was.
-  Future<void> takeOver(
-    List<Track> tracks,
-    int index,
-    Duration position, {
-    required bool play,
-  }) async {
-    _endSession();
-    await _setQueue(tracks, index: index, position: position, play: play);
-  }
-
-  Future<void> pausePlayback() => _player.pause();
 
   // ---------------------------------------------------------------------------
   // Play sessions

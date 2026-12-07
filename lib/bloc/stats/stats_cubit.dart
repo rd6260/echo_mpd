@@ -61,6 +61,8 @@ class StatsState extends Equatable {
     this.range = StatsRange.week,
     this.source = StatsSource.echo,
     this.top = TopKind.songs,
+    this.activityTime = false,
+    this.hoursTime = false,
     this.status = StatsStatus.loading,
     this.stats,
     this.cached = false,
@@ -73,6 +75,12 @@ class StatsState extends Equatable {
   final StatsRange range;
   final StatsSource source;
   final TopKind top;
+
+  /// The activity chart shows listening time instead of plays.
+  final bool activityTime;
+
+  /// The time-of-day chart shows listening time instead of plays.
+  final bool hoursTime;
   final StatsStatus status;
   final ScrobbleStats? stats;
 
@@ -99,6 +107,8 @@ class StatsState extends Equatable {
     StatsRange? range,
     StatsSource? source,
     TopKind? top,
+    bool? activityTime,
+    bool? hoursTime,
     StatsStatus? status,
     ScrobbleStats? Function()? stats,
     bool? cached,
@@ -110,6 +120,8 @@ class StatsState extends Equatable {
     range: range ?? this.range,
     source: source ?? this.source,
     top: top ?? this.top,
+    activityTime: activityTime ?? this.activityTime,
+    hoursTime: hoursTime ?? this.hoursTime,
     status: status ?? this.status,
     stats: stats != null ? stats() : this.stats,
     cached: cached ?? this.cached,
@@ -124,6 +136,8 @@ class StatsState extends Equatable {
     range,
     source,
     top,
+    activityTime,
+    hoursTime,
     status,
     stats,
     cached,
@@ -173,6 +187,10 @@ class StatsCubit extends Cubit<StatsState> {
   }
 
   void setTop(TopKind top) => emit(state.copyWith(top: top));
+
+  void setActivityTime(bool time) => emit(state.copyWith(activityTime: time));
+
+  void setHoursTime(bool time) => emit(state.copyWith(hoursTime: time));
 
   void setSource(StatsSource source) {
     if (source == state.source) return;

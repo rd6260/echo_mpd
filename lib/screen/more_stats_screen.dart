@@ -30,7 +30,13 @@ class _MoreStatsScreenState extends State<MoreStatsScreen> {
         lastfm: _lastfm,
       );
 
-  void _reload() => setState(() => _details = _load());
+  /// Bumped on every reload, so the album chart loads again too.
+  int _generation = 0;
+
+  void _reload() => setState(() {
+    _details = _load();
+    _generation++;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -186,6 +192,11 @@ class _MoreStatsScreenState extends State<MoreStatsScreen> {
           ),
         ),
       ],
+
+      const _Heading('Album chart'),
+      SliverToBoxAdapter(
+        child: _AlbumChartSection(state: _s, generation: _generation),
+      ),
 
       const _Heading('Busiest hour'),
       SliverToBoxAdapter(

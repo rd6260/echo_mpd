@@ -103,7 +103,7 @@ class MpdConnectionBloc extends Bloc<MpdConnectionEvent, MpdConnectionState> {
       await _settings.saveServer(config);
       if (await _settings.loadLocalMode() && !_backend.localMode) {
         try {
-          await _backend.setLocalMode(true, transfer: false);
+          await _backend.setLocalMode(true);
         } on BackendException {
           // This server can't play on the phone; stay in remote mode.
         }

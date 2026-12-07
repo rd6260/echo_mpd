@@ -18,7 +18,9 @@ import 'package:just_audio/just_audio.dart';
 /// * Library, playlists and favourites come from the configured server
 ///   (MPD or Echo), or from the offline copy when an Echo server is unreachable.
 /// * Playback and the queue go either to the server (remote mode) or to the
-///   phone's own player (local mode), see [setLocalMode].
+///   phone's own player (local mode), see [setLocalMode]. The two are
+///   independent: each keeps its own queue and state, and switching only
+///   changes which one the app shows and controls.
 /// * Owns the per-server [LocalStore]: downloads and plays waiting to be reported.
 class BackendRouter implements MusicBackend {
   BackendRouter({
@@ -42,7 +44,9 @@ class BackendRouter implements MusicBackend {
 
   void _reportNowPlaying(Track? track) {
     final p = _provider;
-    if (track == null || !_localMode || p is! EchoBackend) return;
+    // The phone may keep playing while the app controls the server.
+    if (track == null || p is! EchoBackend) return;
+    if (!_localMode && !local.isPlaying) return;
     p.nowPlaying(track).catchError((Object e) {
       debugPrint('now-playing not sent: $e');
     });
@@ -185,7 +189,7 @@ class BackendRouter implements MusicBackend {
     // Before `connect` finishes, it does this itself.
     if (_localMode || _store == null || !canPlayLocally) return;
     try {
-      await setLocalMode(true, transfer: false);
+      await setLocalMode(true);
       _forcedLocal = true;
     } on BackendException catch (e) {
       debugPrint('Switching to the phone failed: $e');
@@ -199,7 +203,7 @@ class BackendRouter implements MusicBackend {
     _forcedLocal = false;
     if (!_localMode || local.status.state == PlayState.play) return;
     try {
-      await setLocalMode(false, transfer: false);
+      await setLocalMode(false);
     } on BackendException catch (e) {
       debugPrint('Switching back to the server failed: $e');
     }
@@ -247,7 +251,7 @@ class BackendRouter implements MusicBackend {
     if (_provider.connectionStatus == BackendConnectionStatus.offline) {
       _unreachable = true;
       if (!_localMode) {
-        await setLocalMode(true, transfer: false);
+        await setLocalMode(true);
         _forcedLocal = true;
       }
     }
@@ -303,9 +307,10 @@ class BackendRouter implements MusicBackend {
   // Local / remote
   // ---------------------------------------------------------------------------
 
-  /// Switches where music plays. With [transfer], the queue and position move
-  /// over and the other player pauses.
-  Future<void> setLocalMode(bool value, {bool transfer = true}) async {
+  /// Switches which player the app shows and controls: the phone's or the
+  /// server's. Neither queue nor playback is touched, so each target keeps
+  /// its own, and switching back finds it as it was.
+  Future<void> setLocalMode(bool value) async {
     // A deliberate choice: don't undo it when the server comes back.
     _forcedLocal = false;
     if (value == _localMode) return;
@@ -316,39 +321,9 @@ class BackendRouter implements MusicBackend {
             : 'Nothing can be played on this phone yet',
       );
     }
-    final from = _player;
-    final queue = from.queue;
-    final status = from.status;
-    final wasPlaying = status.state == PlayState.play;
-    final index = status.songIndex ?? 0;
-    final position = status.elapsed ?? Duration.zero;
-
     _localMode = value;
     _bindPlayer();
     _modeCtrl.add(value);
-
-    if (!transfer || queue.isEmpty) return;
-    try {
-      if (wasPlaying) {
-        if (value) {
-          await _provider.togglePlayPause();
-        } else {
-          await local.pausePlayback();
-        }
-      }
-      if (value) {
-        await local.takeOver(queue, index, position, play: wasPlaying);
-      } else if (_provider.isConnected) {
-        await _provider.replaceQueue(queue, startIndex: index);
-        if (position > const Duration(seconds: 2)) {
-          await _provider.seek(position);
-        }
-        if (!wasPlaying) await _provider.togglePlayPause();
-      }
-    } on BackendException catch (e) {
-      debugPrint('Handing over playback failed: $e');
-      rethrow;
-    }
   }
 
   AudioSource? _sourceFor(Track track) {
@@ -493,16 +468,25 @@ class BackendRouter implements MusicBackend {
 
   /// Listening stats from the Echo server's play history. The last answer
   /// for each [key] is kept, so they still show offline (`cached: true`).
+  /// [limit]: entries per top list (the server allows up to 200).
   Future<(ScrobbleStats, {bool cached})> scrobbleStats(
     String range, {
     DateTime? from,
     DateTime? to,
     bool lastfm = false,
+    int limit = 10,
   }) async {
     final (json, :cached) = await _statsCall(
-      'stats_${lastfm ? 'lastfm' : 'echo'}_${_rangeKey(range, from, to)}',
+      'stats_${lastfm ? 'lastfm' : 'echo'}_${_rangeKey(range, from, to)}'
+      '${limit == 10 ? '' : '_top$limit'}',
       lastfm,
-      (p) => p.scrobbleStats(from: from, to: to, range: range, lastfm: lastfm),
+      (p) => p.scrobbleStats(
+        from: from,
+        to: to,
+        range: range,
+        lastfm: lastfm,
+        limit: limit,
+      ),
     );
     return (ScrobbleStats.fromJson(json), cached: cached);
   }
