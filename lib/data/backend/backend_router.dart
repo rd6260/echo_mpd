@@ -326,6 +326,88 @@ class BackendRouter implements MusicBackend {
     _modeCtrl.add(value);
   }
 
+  /// Whether playback can move between the phone and the server
+  /// ([continueElsewhere]): an Echo server that is online.
+  bool get canContinueElsewhere =>
+      _provider is EchoBackend && _provider.isConnected && !_unreachable;
+
+  /// "Continue on the server / on this phone": moves the queue, the position
+  /// and whether it plays to the other player, then switches to it. The
+  /// current track's play goes along, so it's scrobbled once, from when it began.
+  Future<void> continueElsewhere() async {
+    final p = _provider;
+    if (p is! EchoBackend || !canContinueElsewhere) {
+      throw const BackendException(
+        'Moving playback needs an Echo server that is online',
+      );
+    }
+    if (_localMode) {
+      final h = await local.release();
+      if (h != null) {
+        try {
+          await p.handoff(
+            h.queue,
+            index: h.index,
+            position: h.position,
+            play: h.playing,
+            startedAt: h.startedAt,
+            listened: h.listened,
+            counted: h.counted,
+            modes: (
+              random: h.random,
+              repeat: h.repeat,
+              single: h.single,
+              consume: h.consume,
+            ),
+          );
+        } catch (_) {
+          await local.undoRelease(h);
+          rethrow;
+        }
+      }
+      await setLocalMode(false);
+    } else {
+      if (!canPlayLocally) {
+        throw const BackendException('Nothing can be played on this phone yet');
+      }
+      final modes = p.status;
+      final r = await p.release();
+      final queue = p.queue;
+      final index = r['index'] as int?;
+      if (queue.isNotEmpty && index != null && index < queue.length) {
+        final carry = r['carry'] as Map<String, dynamic>?;
+        try {
+          await local.takeOver(
+            queue,
+            index: index,
+            position: Duration(milliseconds: (r['position_ms'] as int?) ?? 0),
+            play: r['was_playing'] == true,
+            startedAt: carry == null
+                ? null
+                : DateTime.fromMillisecondsSinceEpoch(
+                    (carry['started_at'] as int) * 1000,
+                  ),
+            listened: Duration(
+              milliseconds: (carry?['played_ms'] as int?) ?? 0,
+            ),
+            counted: carry?['counted'] == true,
+          );
+          // Repeat, single, consume and random, as the server had them.
+          await local.setRepeat(modes.repeat);
+          await local.setSingle(modes.single);
+          await local.setConsume(modes.consume);
+          await local.setRandom(modes.random);
+        } catch (_) {
+          // The phone can't play it: let the server go on.
+          if (r['was_playing'] == true) unawaited(p.togglePlayPause());
+          rethrow;
+        }
+      }
+      await setLocalMode(true);
+      _reportNowPlaying(local.currentSong);
+    }
+  }
+
   AudioSource? _sourceFor(Track track) {
     final path = downloads[track.file];
     final art = _artUri(track);

@@ -910,6 +910,50 @@ class EchoBackend implements MusicBackend {
   }
 
   /// Tells the daemon (and through it Last.fm) what the phone is playing.
+  /// "Continue on the server": plays [queue] from [index] at [position],
+  /// continuing the play that began at [startedAt] (scrobbled once).
+  Future<void> handoff(
+    List<Track> queue, {
+    required int index,
+    required Duration position,
+    required bool play,
+    DateTime? startedAt,
+    Duration listened = Duration.zero,
+    bool counted = false,
+    ({bool random, bool repeat, bool single, bool consume})? modes,
+  }) async {
+    final current = queue[index];
+    final tracks = queue.where((t) => t.echoId != null).toList();
+    final at = tracks.indexWhere((t) => identical(t, current));
+    if (at < 0) {
+      throw const BackendException('This song is not on the server');
+    }
+    await _post('/player/handoff', {
+      'track_ids': [for (final t in tracks) t.echoId],
+      'index': at,
+      'position_ms': position.inMilliseconds,
+      'play': play,
+      if (startedAt != null)
+        'carry': {
+          'started_at': startedAt.millisecondsSinceEpoch ~/ 1000,
+          'played_ms': listened.inMilliseconds,
+          'counted': counted,
+        },
+      if (modes != null)
+        'modes': {
+          'random': modes.random,
+          'repeat': modes.repeat,
+          'single': modes.single,
+          'consume': modes.consume,
+        },
+    });
+  }
+
+  /// "Continue on phone": the server pauses and hands over where it was and
+  /// the current play so far (which the phone finishes and scrobbles).
+  Future<Map<String, dynamic>> release() async =>
+      (await _post('/player/release')) as Map<String, dynamic>;
+
   Future<void> nowPlaying(Track track) async {
     if (!isConnected) return;
     await _post('/scrobbles/now-playing', {

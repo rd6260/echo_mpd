@@ -16,6 +16,7 @@ class PlaybackTargetState extends Equatable {
     this.kind = BackendKind.mpd,
     this.host,
     this.message,
+    this.canContinue = false,
   });
 
   /// Music plays on this phone (true) or on the server (false).
@@ -31,6 +32,9 @@ class PlaybackTargetState extends Equatable {
   final String? host;
   final UiMessage? message;
 
+  /// Playback can move to the other player (an Echo server that is online).
+  final bool canContinue;
+
   PlaybackTargetState copyWith({
     bool? local,
     bool? busy,
@@ -39,6 +43,7 @@ class PlaybackTargetState extends Equatable {
     BackendKind? kind,
     String? host,
     UiMessage? message,
+    bool? canContinue,
   }) => PlaybackTargetState(
     local: local ?? this.local,
     busy: busy ?? this.busy,
@@ -47,6 +52,7 @@ class PlaybackTargetState extends Equatable {
     kind: kind ?? this.kind,
     host: host ?? this.host,
     message: message,
+    canContinue: canContinue ?? this.canContinue,
   );
 
   @override
@@ -58,6 +64,7 @@ class PlaybackTargetState extends Equatable {
     kind,
     host,
     message,
+    canContinue,
   ];
 }
 
@@ -90,6 +97,7 @@ class PlaybackTargetCubit extends Cubit<PlaybackTargetState> {
         offline: _router.isOffline,
         kind: _router.kind,
         host: _router.host == null ? null : '${_router.host}:${_router.port}',
+        canContinue: _router.canContinueElsewhere,
       ),
     );
   }
@@ -117,6 +125,34 @@ class PlaybackTargetCubit extends Cubit<PlaybackTargetState> {
           local: _router.localMode,
           message: UiMessage(
             local ? 'Playing on this phone' : 'Controlling the server',
+          ),
+        ),
+      );
+    } on BackendException catch (e) {
+      emit(
+        state.copyWith(
+          busy: false,
+          local: _router.localMode,
+          message: UiMessage(e.message, isError: true),
+        ),
+      );
+    }
+  }
+
+  /// Moves the queue and what's playing to the other player and switches to it.
+  Future<void> continueElsewhere() async {
+    if (state.busy) return;
+    final toPhone = !state.local;
+    emit(state.copyWith(busy: true));
+    try {
+      await _router.continueElsewhere();
+      await _settings.saveLocalMode(_router.localMode);
+      emit(
+        state.copyWith(
+          busy: false,
+          local: _router.localMode,
+          message: UiMessage(
+            toPhone ? 'Continuing on this phone' : 'Continuing on the server',
           ),
         ),
       );

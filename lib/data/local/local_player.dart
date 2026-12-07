@@ -14,6 +14,41 @@ typedef SourceResolver = AudioSource? Function(Track track);
 /// Called when a track was listened to long enough to count as a play.
 typedef PlayRecorder = void Function(Track track, DateTime startedAt);
 
+/// Playback handed from the phone to the server ([LocalPlayer.release]):
+/// where it was, and the current track's play so far.
+class Handover {
+  const Handover({
+    required this.queue,
+    required this.index,
+    required this.position,
+    required this.playing,
+    this.startedAt,
+    this.listened = Duration.zero,
+    this.counted = false,
+    this.random = false,
+    this.repeat = false,
+    this.single = false,
+    this.consume = false,
+  });
+
+  final List<Track> queue;
+  final int index;
+  final Duration position;
+  final bool playing;
+
+  /// When the current play began; null if none is going on.
+  final DateTime? startedAt;
+  final Duration listened;
+
+  /// The play was recorded already.
+  final bool counted;
+
+  final bool random;
+  final bool repeat;
+  final bool single;
+  final bool consume;
+}
+
 /// Plays on the phone. Implements the same queue semantics as the servers so the
 /// UI does not care where the sound comes out.
 class LocalPlayer implements PlayerBackend {
@@ -58,6 +93,9 @@ class LocalPlayer implements PlayerBackend {
   DateTime? _sessionStart;
   Duration _listened = Duration.zero;
   bool _sessionRecorded = false;
+
+  /// A play taken over from the server, continued when its track starts here.
+  ({String file, DateTime startedAt, Duration listened, bool counted})? _carry;
 
   @override
   Stream<Track?> get currentSongStream => _songCtrl.stream;
@@ -438,10 +476,20 @@ class LocalPlayer implements PlayerBackend {
     _sessionStart = DateTime.now();
     _listened = Duration.zero;
     _sessionRecorded = false;
+    final c = _carry;
+    if (c != null && c.file == t.file) {
+      _sessionStart = c.startedAt;
+      _listened = c.listened;
+      _sessionRecorded = c.counted;
+    }
+    _carry = null;
   }
 
   void _tickSession() {
-    if (_sessionTrack == null || !_player.playing) return;
+    if (!_player.playing) return;
+    // Playing again after handing the play over: a new play.
+    if (_sessionTrack == null && _current != null) _beginSession(_current!);
+    if (_sessionTrack == null) return;
     _listened += const Duration(seconds: 1);
     _maybeRecord();
   }
@@ -465,6 +513,73 @@ class LocalPlayer implements PlayerBackend {
     _maybeRecord();
     _sessionTrack = null;
     _sessionStart = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Continue on the server / on this phone
+  // ---------------------------------------------------------------------------
+
+  /// Hands playback over: pauses, and returns where playback was and the
+  /// current play so far, which is no longer counted here. Null when the
+  /// queue is empty.
+  Future<Handover?> release() async {
+    if (_queue.isEmpty) return null;
+    final h = Handover(
+      queue: List.of(_queue),
+      index: (_player.currentIndex ?? 0).clamp(0, _queue.length - 1),
+      position: _player.position,
+      playing: _player.playing,
+      startedAt: _sessionTrack == null ? null : _sessionStart,
+      listened: _listened,
+      counted: _sessionRecorded,
+      random: _player.shuffleModeEnabled,
+      repeat: _repeat,
+      single: _single,
+      consume: _consume,
+    );
+    _sessionTrack = null;
+    _sessionStart = null;
+    await _player.pause();
+    return h;
+  }
+
+  /// Takes back what [release] handed over, when the other side refused it.
+  Future<void> undoRelease(Handover h) async {
+    final t = _current;
+    if (t != null && h.startedAt != null) {
+      _sessionTrack = t;
+      _sessionStart = h.startedAt;
+      _listened = h.listened;
+      _sessionRecorded = h.counted;
+    }
+    if (h.playing) unawaited(_player.play());
+  }
+
+  /// Continues playback handed over by the server: [tracks] from [index] at
+  /// [position], playing or paused, with the current track's play so far.
+  Future<void> takeOver(
+    List<Track> tracks, {
+    required int index,
+    required Duration position,
+    required bool play,
+    DateTime? startedAt,
+    Duration listened = Duration.zero,
+    bool counted = false,
+  }) async {
+    if (tracks.isEmpty) return;
+    final i = index.clamp(0, tracks.length - 1);
+    _endSession();
+    _carry = startedAt == null
+        ? null
+        : (
+            file: tracks[i].file,
+            startedAt: startedAt,
+            listened: listened,
+            counted: counted,
+          );
+    await _setQueue(tracks, index: i, position: position, play: play);
+    // The index may not change (0 → 0): make sure the new track is current.
+    _onIndex(_player.currentIndex);
   }
 
   Future<void> dispose() async {

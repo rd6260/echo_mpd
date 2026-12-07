@@ -73,6 +73,12 @@ class PlaybackTargetToggle extends StatelessWidget {
                   ],
                 ),
               ),
+              if (state.canContinue && (state.local || phoneAvailable))
+                _ContinueButton(
+                  toPhone: !state.local,
+                  busy: state.busy,
+                  onTap: cubit.continueElsewhere,
+                ),
               AnimatedSize(
                 duration: const Duration(milliseconds: 200),
                 alignment: Alignment.topCenter,
@@ -244,6 +250,88 @@ class _TargetCard extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Continue on this phone / on the server": moves the queue and what's
+/// playing, at the same spot, and keeps playing if it was.
+class _ContinueButton extends StatelessWidget {
+  const _ContinueButton({
+    required this.toPhone,
+    required this.busy,
+    required this.onTap,
+  });
+
+  final bool toPhone;
+  final bool busy;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(14);
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Material(
+        color: AppColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: const BorderSide(color: AppColors.divider),
+        ),
+        child: InkWell(
+          borderRadius: radius,
+          onTap: busy ? null : onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Row(
+              children: [
+                Icon(
+                  toPhone ? Icons.phonelink_ring_rounded : Icons.cast_rounded,
+                  size: 20,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        toPhone
+                            ? 'Continue on this phone'
+                            : 'Continue on the server',
+                        style: const TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      const Text(
+                        'Moves the queue and the song, at the same spot',
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: busy
+                      ? const CircularProgressIndicator(strokeWidth: 2)
+                      : const Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 20,
+                          color: AppColors.textSecondary,
+                        ),
+                ),
+              ],
             ),
           ),
         ),

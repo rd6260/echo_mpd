@@ -25,6 +25,7 @@ class MockBackend extends Mock implements BackendRouter {
     when(() => storeChanges).thenAnswer((_) => storeChangesController.stream);
     when(() => isConnected).thenReturn(connected);
     when(() => isOffline).thenReturn(false);
+    when(() => canContinueElsewhere).thenReturn(false);
     when(() => localMode).thenReturn(false);
     when(() => canPlayLocally).thenReturn(false);
     when(() => connectionStatus).thenReturn(
