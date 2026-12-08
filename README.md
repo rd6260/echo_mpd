@@ -35,7 +35,7 @@ This project is one part of a small music system:
 | [Echo Music Daemon](https://github.com/rd6260/echo-music-daemon) | The daemon: library, playback, streaming, scrobbling and the HTTP API the clients use. |
 | [emdpcpp](https://github.com/rd6260/emdpcpp) | Terminal client, after ncmpcpp. Controls the daemon's playback. |
 | [Echo MPD](https://github.com/rd6260/echo_mpd) (this one) | Android client: remote control, streaming and offline playback. Also speaks MPD. |
-| [songos](https://github.com/rd6260/songos) | TUI for building the library: downloads from YouTube Music, and fixes tags, cover art and lyrics. |
+| [songos](https://github.com/rd6260/songos) | TUI for building the library: downloads from YouTube Music, fixes tags, cover art and lyrics, and finds duplicates. |
 
 With an Echo Music Daemon server the app gets the extra features (streaming, offline library, rule-based playlists, scrobble stats); with a plain MPD server it works as an MPD remote.
 
@@ -65,7 +65,8 @@ MPD_TEST_PORT=6611 flutter test test/integration  # against a disposable MPD ser
 - ✅ Missing screens (tracks, albums, artists, playlists, search, settings)
 - ✅ Playlist management (create, rename, delete, reorder, add/remove songs)
 - ✅ Consistent theme (`lib/core/theme.dart`)
-- 🔜 Media notification / lock-screen controls
+- ✅ Media notification / lock-screen controls, for playback on the phone and on the server (with a like button)
+- ✅ Continue on this phone / on the server (Echo): moves the queue, position, play state and modes; the current song is scrobbled once
 
 ### 🐞 Known Issues
 *(No major issues reported yet)*  
