@@ -430,6 +430,9 @@ class BackendRouter implements MusicBackend {
     );
   }
 
+  /// The cover of [t] (Echo servers), for the media notification.
+  Uri? artUri(Track t) => _artUri(t);
+
   Uri? _artUri(Track t) {
     if (_provider is! EchoBackend || t.coverId == null) return null;
     final stream = _provider.streamUri(t);
@@ -630,10 +633,22 @@ class BackendRouter implements MusicBackend {
   /// downloaded music plays, and only on the phone.
   bool get isOffline => connectionStatus == BackendConnectionStatus.offline;
 
+  /// Whether the app is on screen; the media notification follows it.
+  final appVisible = ValueNotifier<bool>(true);
+
+  /// The app went to the background. The server connection is dropped,
+  /// except while the server has a song loaded and the app controls it: the
+  /// media notification keeps showing it and its buttons keep working.
   @override
-  void pause() => _provider.pause();
+  void pause() {
+    appVisible.value = false;
+    if (!_localMode && _provider.status.state != PlayState.stop) return;
+    _provider.pause();
+  }
+
   @override
   void resume() {
+    appVisible.value = true;
     _provider.resume();
     unawaited(flushScrobbles());
   }

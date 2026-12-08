@@ -44,7 +44,7 @@ dependencies:
   bloc_concurrency: ^0.3.1
   stream_transform: ^2.1.2
   just_audio: ^0.10.6
-  just_audio_background: ^0.0.1-beta.17
+  audio_service: ^0.18.19
   sqflite: ^2.4.6
   web_socket_channel: ^3.0.3
 

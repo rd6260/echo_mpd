@@ -1,15 +1,13 @@
 import 'package:echo_mpd/app.dart';
+import 'package:echo_mpd/data/backend/backend_router.dart';
+import 'package:echo_mpd/service/media_session.dart';
 import 'package:flutter/material.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Playback on the phone keeps running in the background with a
-  // media notification.
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'dev.echo.mpd.playback',
-    androidNotificationChannelName: 'Playback',
-    androidNotificationOngoing: true,
-  );
-  runApp(const EchoApp());
+  final backend = BackendRouter();
+  // The media session and notification, for playback on the phone and on
+  // the server alike; it also keeps the phone playing in the background.
+  await MediaSession.start(backend);
+  runApp(EchoApp(backend: backend));
 }
