@@ -59,7 +59,15 @@ class LocalPlayer implements PlayerBackend {
         // Keep the saved position current (pausing, then closing the app).
         _persist();
       }),
-      _player.positionDiscontinuityStream.listen((_) => _emitStatus()),
+      _player.positionDiscontinuityStream.listen((d) {
+        // Single without repeat: stop after the song (as the servers do).
+        if (d.reason == PositionDiscontinuityReason.autoAdvance &&
+            _single &&
+            !_repeat) {
+          unawaited(_player.pause().then((_) => _player.seek(Duration.zero)));
+        }
+        _emitStatus();
+      }),
       _player.currentIndexStream.listen(_onIndex),
       _player.durationStream.listen((_) => _emitStatus()),
     ]);
