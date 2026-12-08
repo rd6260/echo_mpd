@@ -94,7 +94,8 @@ class _LyricsLinesState extends State<_LyricsLines> {
     if (ctx == null) return;
     Scrollable.ensureVisible(
       ctx,
-      alignment: 0.35,
+      // The sung line sits in the middle of the view.
+      alignment: 0.5,
       duration: animate ? const Duration(milliseconds: 450) : Duration.zero,
       curve: Curves.easeOutCubic,
     );
@@ -129,16 +130,16 @@ class _LyricsLinesState extends State<_LyricsLines> {
     final state = widget.state;
     final synced = state.synced;
 
-    // Room above the first and below the last line, so either can sit at the
-    // reading position; less of it when the view is short (landscape).
+    // Half a view of room above the first and below the last line, so every
+    // line can sit in the middle.
     final list = LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
         controller: _scroll,
         padding: EdgeInsets.fromLTRB(
           widget.wide ? 40 : 24,
-          synced ? math.min(160, box.maxHeight * 0.3) : 32,
+          synced ? box.maxHeight / 2 : 32,
           widget.wide ? 40 : 24,
-          synced ? math.min(320, box.maxHeight * 0.55) : 64,
+          synced ? box.maxHeight / 2 : 64,
         ),
         child: SizedBox(
           // Wide: the column spans the view, so lines share one left edge.
